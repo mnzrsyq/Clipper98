@@ -1586,18 +1586,22 @@ public partial class MainWindow : Window
             .FirstOrDefault();
 
         DateTimeOffset cursor;
+        var hasScheduleAnchor = false;
 
         if (priorBenchmark is not null && priorBenchmark.PublishAt.HasValue)
         {
             cursor = priorBenchmark.PublishAt.Value;
+            hasScheduleAnchor = true;
         }
         else if (lastUploadedItem is not null && lastUploadedItem.PublishAt.HasValue)
         {
             cursor = lastUploadedItem.PublishAt.Value;
+            hasScheduleAnchor = true;
         }
         else if (_settings.LastUploadedPublishAt.HasValue)
         {
             cursor = _settings.LastUploadedPublishAt.Value;
+            hasScheduleAnchor = true;
         }
         else if (waiting.Any(item => item.PublishSlot <= 0 || string.IsNullOrWhiteSpace(item.PublishDay)))
         {
@@ -1620,12 +1624,12 @@ public partial class MainWindow : Window
         {
             foreach (var item in waiting)
             {
-                var slot = item.PublishSlot > 0 && !string.IsNullOrWhiteSpace(item.PublishDay)
+                var slot = !hasScheduleAnchor && item.PublishSlot > 0 && !string.IsNullOrWhiteSpace(item.PublishDay)
                     ? FindNextCategoryScheduleSlot(item.PublishDay, item.PublishSlot, occupied)
                     : FindNextScheduleSlot(cursor, occupied);
                 item.PublishAt = slot;
                 occupied.Add(slot);
-                if (item.PublishSlot == 0 || string.IsNullOrWhiteSpace(item.PublishDay)) cursor = slot;
+                cursor = slot;
             }
         }
         catch (InvalidOperationException ex)
