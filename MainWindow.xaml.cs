@@ -64,7 +64,6 @@ public partial class MainWindow : Window
         FontBox.SelectedItem = FontBox.Items.OfType<SubtitleFontOption>()
             .FirstOrDefault(option => option.FamilyName.Equals("Segoe UI", StringComparison.OrdinalIgnoreCase))
             ?? FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault();
-        SetCombo(FontStyleBox, "bold");
         OutputBox.Text = _settings.OutputFolder;
         SetCombo(SubtitleSourceBox, _settings.SubtitleSource);
         SetCombo(TtsProviderBox, _settings.TtsProvider);
@@ -78,7 +77,6 @@ public partial class MainWindow : Window
         TtsPitchSlider.Value = Math.Clamp(_settings.TtsPitchCents, -300, 300);
         UpdateTtsVoiceChoices(_settings.TtsVoice);
         ShortClipSubtitleCheckBox.IsChecked = _settings.UseShortClipSubtitles;
-        LoadSavedSubtitlePresets();
         FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
         var initialThumbnailStyle = _settings.ThumbnailHookStyle ??= new ThumbnailHookStyle
         {
@@ -88,8 +86,10 @@ public partial class MainWindow : Window
             initialThumbnailStyle.FontName = string.IsNullOrWhiteSpace(_settings.ThumbnailFontName) ? "Anton" : _settings.ThumbnailFontName;
         SetThumbnailFont(initialThumbnailStyle.FontName, initialThumbnailStyle.FontFilePath);
         ApplyThumbnailHookStyle(initialThumbnailStyle);
-        SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
+        SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
         OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
+        SmartCropBox.IsChecked = true;
+        RefreshCustomSubtitlePresets();
         UpdateThumbnailStyleControlStates();
         Loaded += (_, _) =>
         {
@@ -443,33 +443,57 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(framePath) && !File.Exists(framePath))
                 throw new FileNotFoundException("The selected PNG frame could not be found. Select it again or clear it from the panel.", framePath);
             var outputFolder = OutputBox.Text;
+            var style = ReadStyle();
+            var thumbnailStyle = ReadThumbnailHookStyle();
+            var performance = _settings.Performance ?? new RenderPerformanceOptions();
+            var maxParallel = performance.ResolveParallelClips(selected.Count);
             WorkProgress.IsIndeterminate = false; WorkProgress.Value = 0;
             var batchStarted = DateTime.Now;
-            for (var i = 0; i < selected.Count; i++)
+            var completedCount = 0;
+            SetStatus(maxParallel > 1
+                ? $"STATUS: Rendering {selected.Count} clips in parallel ({maxParallel} concurrent workers)..."
+                : $"STATUS: Rendering clip 1/{selected.Count}: {selected[0].Name}.");
+            WorkProgress.IsIndeterminate = true;
+
+            using var gate = new SemaphoreSlim(maxParallel, maxParallel);
+            var tasks = selected.Select(async (clip, index) =>
             {
-                var index = i; // salinan lokal: callback progres berjalan async dan tidak boleh membaca variabel loop
-                var clip = selected[index];
-                var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? url : clip.SourceUrl;
-                var clipScan = string.IsNullOrWhiteSpace(clip.SourceTitle)
-                    ? scan
-                    : new ScanResult
+                await gate.WaitAsync(cts.Token);
+                try
+                {
+                    var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? url : clip.SourceUrl;
+                    var clipScan = string.IsNullOrWhiteSpace(clip.SourceTitle)
+                        ? scan
+                        : new ScanResult
+                        {
+                            Title = clip.SourceTitle,
+                            Duration = clip.SourceDurationSeconds ?? 0,
+                            TranscriptSource = scan.TranscriptSource
+                        };
+                    var progress = new Progress<JobProgress>(p => OnRenderProgress(p, index, selected.Count));
+                    var file = await RenderViaCliAsync(clipUrl, clipScan, clip, style, thumbnailStyle, outputFolder, language, subtitleSource,
+                        framePath, useSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, performance, progress, cts.Token);
+                    var done = Interlocked.Increment(ref completedCount);
+                    await Dispatcher.InvokeAsync(() =>
                     {
-                        Title = clip.SourceTitle,
-                        Duration = clip.SourceDurationSeconds ?? 0,
-                        TranscriptSource = scan.TranscriptSource
-                    };
-                SetStatus(index == 0
-                    ? $"STATUS: Rendering clip 1/{selected.Count}: {clip.Name}. Batch estimates appear after the first clip."
-                    : $"STATUS: Rendering clip {index + 1}/{selected.Count}: {clip.Name}. Estimated batch time remaining: {TimeSpan.FromSeconds((DateTime.Now - batchStarted).TotalSeconds / index * (selected.Count - index)):mm\\:ss}.");
-                WorkProgress.IsIndeterminate = true;
-                var progress = new Progress<JobProgress>(p => OnRenderProgress(p, index, selected.Count));
-                var file = await RenderViaCliAsync(clipUrl, clipScan, clip, ReadStyle(), ReadThumbnailHookStyle(), outputFolder, language, subtitleSource,
-                    framePath, useSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, progress, cts.Token);
-                WorkProgress.IsIndeterminate = false;
-                WorkProgress.Value = (index + 1) * 100.0 / selected.Count;
-                AddRenderedClipToUploadQueue(file, clip);
-                WriteLog("Completed: " + file);
-            }
+                        WorkProgress.IsIndeterminate = false;
+                        WorkProgress.Value = done * 100.0 / selected.Count;
+                        AddRenderedClipToUploadQueue(file, clip);
+                        WriteLog($"Completed ({done}/{selected.Count}): {file}");
+                        if (done < selected.Count)
+                        {
+                            var eta = TimeSpan.FromSeconds((DateTime.Now - batchStarted).TotalSeconds / done * (selected.Count - done));
+                            SetStatus($"STATUS: Completed {done}/{selected.Count} clips. Estimated batch time remaining: {eta:mm\\:ss}.");
+                        }
+                    });
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }).ToList();
+
+            await Task.WhenAll(tasks);
             SetStatus(isCondensed
                 ? "STATUS: Condensed video created and added to the YouTube queue."
                 : $"STATUS: Created {selected.Count} clips and added them to the YouTube queue.");
@@ -530,7 +554,7 @@ public partial class MainWindow : Window
     private async Task<string> RenderViaCliAsync(
         string url, ScanResult scan, ClipCandidate clip, CaptionStyle style, ThumbnailHookStyle thumbnailStyle, string outputFolder,
         string language, string subtitleSource, string framePath, bool useSubtitles, bool preserveSourceAspect,
-        bool useFourByFiveFrame, bool useNarration, TtsOptions ttsOptions,
+        bool useFourByFiveFrame, bool useNarration, TtsOptions ttsOptions, RenderPerformanceOptions performance,
         IProgress<JobProgress> progress, CancellationToken ct)
     {
         var engine = Path.Combine(AppContext.BaseDirectory, "Clipper98.exe");
@@ -583,6 +607,7 @@ public partial class MainWindow : Window
             SubtitleSource = subtitleSource,
             FramePngPath = framePath,
             PreserveFullFrame = clip.PreserveFullFrame,
+            Performance = performance,
             ProgressFile = progressPath
         };
         long progressReadPosition = 0;
@@ -591,7 +616,7 @@ public partial class MainWindow : Window
         try
         {
             await File.WriteAllTextAsync(jobPath, System.Text.Json.JsonSerializer.Serialize(request), ct);
-            var processTask = ProcessRunner.RunAsync(engine, ["--render-cli", jobPath], jobRoot, cancellationToken: ct);
+            var processTask = ProcessRunner.RunAsync(engine, ["--render-cli", jobPath], jobRoot, cancellationToken: ct, priority: performance.ResolveProcessPriority());
             while (!processTask.IsCompleted)
             {
                 ReadProgressLines();
@@ -687,13 +712,15 @@ public partial class MainWindow : Window
             RenderButton.IsEnabled = false;
             TimestampEditPanel.Visibility = IsCondensedMode ? Visibility.Collapsed : Visibility.Visible;
             _updatingClipControls = true;
+            SmartCropBox.IsChecked = true;
             ThumbnailHookBox.Text = string.Empty;
             HeroFrameTimeBox.Text = "00:00:00";
             OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
-            SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
+            SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
             SetThumbnailFont(_settings.ThumbnailHookStyle?.FontName ?? _settings.ThumbnailFontName,
                 _settings.ThumbnailHookStyle?.FontFilePath);
             _updatingClipControls = false;
+            UpdateThumbnailStyleControlStates();
             UpdateModeDependentControls();
             UpdatePreview();
             ScheduleThumbnailPreview();
@@ -715,11 +742,12 @@ public partial class MainWindow : Window
         var heroSec = clip.HeroFrameSeconds ?? clip.Start;
         HeroFrameTimeBox.Text = TimeSpan.FromSeconds(heroSec).ToString(@"hh\:mm\:ss");
         OpeningMotionCheckBox.IsChecked = clip.EnableOpeningMotion;
-        SetCombo(OpeningMotionDurationBox, (clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
+        SetCombo(OpeningMotionDurationBox, (clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
         SetThumbnailFont(_settings.ThumbnailHookStyle?.FontName ?? _settings.ThumbnailFontName,
             _settings.ThumbnailHookStyle?.FontFilePath);
         TimestampEditPanel.Visibility = clip.KeptSegments.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         _updatingClipControls = false;
+        UpdateThumbnailStyleControlStates();
         UpdatePreview();
         ScheduleThumbnailPreview();
     }
@@ -748,7 +776,9 @@ public partial class MainWindow : Window
         WriteLog(clip.PreserveFullFrame
             ? $"{clip.Name}: full frame retained so objects and slides remain visible."
             : $"{clip.Name}: smart crop follows the main face.");
+        SaveManifestEdits();
         UpdatePreview();
+        ScheduleThumbnailPreview();
     }
 
     private void AddTimestampButton_Click(object sender, RoutedEventArgs e)
@@ -2238,8 +2268,6 @@ public partial class MainWindow : Window
             var importedOption = options.FirstOrDefault(option =>
                 string.Equals(option.FilePath, importedPath, StringComparison.OrdinalIgnoreCase));
             FontBox.SelectedItem = importedOption;
-            if (importedOption is not null)
-                SetCombo(FontStyleBox, FontStyleTag(importedOption.IsBoldFace, importedOption.IsItalicFace));
             UpdatePreview();
             WriteLog($"Font imported: {importedOption?.FamilyName ?? Path.GetFileName(importedPath)} ({Path.GetFileName(importedPath)})");
         }
@@ -2252,9 +2280,7 @@ public partial class MainWindow : Window
 
     private void FontBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_windowReady || FontBox.SelectedItem is not SubtitleFontOption option) return;
-        if (option.IsImported)
-            SetCombo(FontStyleBox, FontStyleTag(option.IsBoldFace, option.IsItalicFace));
+        if (!_windowReady || FontBox.SelectedItem is not SubtitleFontOption) return;
         UpdatePreview();
     }
 
@@ -2300,113 +2326,89 @@ public partial class MainWindow : Window
         throw new InvalidDataException("The PNG frame must contain transparent areas so the video remains visible.");
     }
 
-    private void PresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void RefreshCustomSubtitlePresets(string? selectName = null)
+    {
+        if (CustomSubtitlePresetBox is null) return;
+        _settings.SubtitlePresets ??= [];
+        var wasUpdating = _updatingClipControls;
+        _updatingClipControls = true;
+        CustomSubtitlePresetBox.Items.Clear();
+        CustomSubtitlePresetBox.Items.Add(new ComboBoxItem { Content = "(Select saved preset)", Tag = string.Empty });
+        foreach (var preset in _settings.SubtitlePresets.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            CustomSubtitlePresetBox.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Name });
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectName))
+            SetCombo(CustomSubtitlePresetBox, selectName);
+        else
+            CustomSubtitlePresetBox.SelectedIndex = 0;
+
+        var hasSelected = !string.IsNullOrWhiteSpace((CustomSubtitlePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        if (DeleteSubtitlePresetButton is not null) DeleteSubtitlePresetButton.IsEnabled = hasSelected && _cts is null;
+        _updatingClipControls = wasUpdating;
+    }
+
+    private void CustomSubtitlePresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingClipControls || !IsLoaded) return;
+        var selectedName = (CustomSubtitlePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? string.Empty;
+        DeleteSubtitlePresetButton.IsEnabled = !string.IsNullOrWhiteSpace(selectedName) && _cts is null;
+        if (string.IsNullOrWhiteSpace(selectedName)) return;
+
+        var preset = _settings.SubtitlePresets.FirstOrDefault(p => p.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase));
+        if (preset is null) return;
+        SubtitlePresetNameBox.Text = preset.Name;
+        ApplyCaptionStyle(CopyStyle(preset.Style));
+        UpdatePreview();
+        SetStatus($"STATUS: Preset \"{preset.Name}\" applied.");
+    }
+
+    private void SaveSubtitlePresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        var name = SubtitlePresetNameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            SetStatus("STATUS: Enter a preset name first.", true);
+            return;
+        }
+
+        _settings.SubtitlePresets ??= [];
+        var existing = _settings.SubtitlePresets.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var style = CopyStyle(ReadStyle());
+        if (existing is not null)
+        {
+            existing.Name = name;
+            existing.Style = style;
+        }
+        else
+        {
+            _settings.SubtitlePresets.Add(new SubtitleStylePreset { Name = name, Style = style });
+        }
+
+        SettingsStore.Save(_settings);
+        RefreshCustomSubtitlePresets(name);
+        SetStatus($"STATUS: Preset \"{name}\" saved.");
+    }
+
+    private void DeleteSubtitlePresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedName = (CustomSubtitlePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(selectedName)) return;
+
+        _settings.SubtitlePresets.RemoveAll(p => p.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase));
+        SettingsStore.Save(_settings);
+        SubtitlePresetNameBox.Text = string.Empty;
+        RefreshCustomSubtitlePresets();
+        SetStatus($"STATUS: Preset \"{selectedName}\" deleted.");
+    }
+
+    private void SubtitlePresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (PresetBox.SelectedItem is ComboBoxItem selected
-            && selected.Tag?.ToString() is { } tag
-            && tag.StartsWith("saved:", StringComparison.Ordinal))
-        {
-            var name = tag[6..];
-            var saved = _settings.SubtitlePresets.FirstOrDefault(preset =>
-                preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (saved is not null)
-            {
-                ApplyCaptionStyle(saved.Style);
-                if (saved.ThumbnailHookStyle is not null)
-                    ApplyThumbnailHookStyle(saved.ThumbnailHookStyle);
-            }
-        }
-        else switch (PresetBox.SelectedIndex)
-        {
-            case 1:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 80; OutlineSlider.Value = 3; HighlightBox.IsChecked = false; break;
-            case 2:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 120; OutlineSlider.Value = 6; HighlightBox.IsChecked = true; SetCombo(HighlightColorBox, "Yellow"); break;
-            default:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 100; OutlineSlider.Value = 5; HighlightBox.IsChecked = true; SetCombo(HighlightColorBox, "Yellow"); break;
-        }
-        UpdatePresetDeleteButton();
         SettingsStore.Save(_settings);
         UpdatePreview();
         ScheduleThumbnailPreview();
-    }
-
-    private void LoadSavedSubtitlePresets()
-    {
-        _settings.SubtitlePresets ??= [];
-        foreach (var preset in _settings.SubtitlePresets
-                     .Where(preset => !string.IsNullOrWhiteSpace(preset.Name))
-                     .OrderBy(preset => preset.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            PresetBox.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = "saved:" + preset.Name });
-        }
-    }
-
-    private void SavePresetButton_Click(object sender, RoutedEventArgs e)
-    {
-        var name = PresetNameBox.Text.Trim();
-        if (name.Length is < 1 or > 32)
-        {
-            SetStatus("STATUS: Preset names must contain 1 to 32 characters.", true);
-            return;
-        }
-
-        var existing = _settings.SubtitlePresets.FirstOrDefault(preset =>
-            preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null
-            && WpfMessageBox.Show($"Replace preset “{existing.Name}” with the current style?", "Save preset",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-            return;
-
-        ValidateCustomColors();
-        var saved = new SubtitleStylePreset
-        {
-            Name = name,
-            Style = CopyStyle(ReadStyle()),
-            ThumbnailHookStyle = CopyThumbnailHookStyle(ReadThumbnailHookStyle())
-        };
-        if (existing is null) _settings.SubtitlePresets.Add(saved);
-        else
-        {
-            existing.Name = name;
-            existing.Style = saved.Style;
-            existing.ThumbnailHookStyle = saved.ThumbnailHookStyle;
-        }
-        SettingsStore.Save(_settings);
-        var item = PresetBox.Items.OfType<ComboBoxItem>().FirstOrDefault(option =>
-            option.Tag?.ToString()?.Equals("saved:" + name, StringComparison.OrdinalIgnoreCase) == true);
-        if (item is null)
-        {
-            item = new ComboBoxItem { Content = name, Tag = "saved:" + name };
-            PresetBox.Items.Add(item);
-        }
-        PresetBox.SelectedItem = item;
-        PresetNameBox.Clear();
-        UpdatePresetDeleteButton();
-        WriteLog($"Editor preset “{name}” saved, including thumbnail hook styling.");
-        SetStatus($"STATUS: Preset “{name}” saved.");
-        ScheduleThumbnailPreview();
-    }
-
-    private void DeletePresetButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (PresetBox.SelectedItem is not ComboBoxItem item
-            || item.Tag?.ToString() is not { } tag
-            || !tag.StartsWith("saved:", StringComparison.Ordinal)) return;
-        var name = tag[6..];
-        _settings.SubtitlePresets.RemoveAll(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        SettingsStore.Save(_settings);
-        PresetBox.Items.Remove(item);
-        PresetBox.SelectedIndex = 0;
-        UpdatePresetDeleteButton();
-        WriteLog($"Subtitle preset “{name}” deleted.");
-    }
-
-    private void UpdatePresetDeleteButton()
-    {
-        DeletePresetButton.IsEnabled = PresetBox.SelectedItem is ComboBoxItem item
-            && item.Tag?.ToString()?.StartsWith("saved:", StringComparison.Ordinal) == true;
     }
 
     private void ApplyCaptionStyle(CaptionStyle style)
@@ -2416,17 +2418,14 @@ public partial class MainWindow : Window
             && string.Equals(option.FilePath, style.FontFilePath, StringComparison.OrdinalIgnoreCase));
         if (font is not null) FontBox.SelectedItem = font;
         else SetFontFamily(style.FontName);
-        SetCombo(FontStyleBox, FontStyleTag(style.FontBold, style.FontItalic));
         FontSizeSlider.Value = Math.Clamp(style.FontSize, (int)FontSizeSlider.Minimum, (int)FontSizeSlider.Maximum);
         SetColorChoice(TextColorBox, TextColorHexBox, style.TextColor);
         SetColorChoice(HighlightColorBox, HighlightColorHexBox, style.HighlightColor);
-        SetCombo(HighlightModeBox, style.HighlightMode);
-        OutlineSlider.Value = Math.Clamp(style.Outline, (int)OutlineSlider.Minimum, (int)OutlineSlider.Maximum);
-        LetterSpacingSlider.Value = Math.Clamp(style.LetterSpacing, LetterSpacingSlider.Minimum, LetterSpacingSlider.Maximum);
-        LineSpacingSlider.Value = Math.Clamp(style.LineSpacing, (int)LineSpacingSlider.Minimum, (int)LineSpacingSlider.Maximum);
-        HighlightBox.IsChecked = style.HighlightEnabled;
-        SetCombo(MaxLinesBox, style.WordByWord ? "word" : style.MaxLines.ToString());
-        SetCombo(TextCaseBox, style.TextCase);
+        var presetTag = !style.HighlightEnabled ? "classic"
+            : style.HighlightMode.Equals("box", StringComparison.OrdinalIgnoreCase) ? "karaoke-box"
+            : style.AnimationPreset.Equals("pop", StringComparison.OrdinalIgnoreCase) ? "pop"
+            : "karaoke-color";
+        SetCombo(SubtitlePresetBox, presetTag);
         PositionYSlider.Value = Math.Clamp(style.PositionY, (int)PositionYSlider.Minimum, (int)PositionYSlider.Maximum);
     }
 
@@ -2437,20 +2436,12 @@ public partial class MainWindow : Window
         _updatingClipControls = true;
         SetThumbnailFont(string.IsNullOrWhiteSpace(style.FontName) ? "Anton" : style.FontName, style.FontFilePath);
         ThumbnailHookEnabledCheckBox.IsChecked = style.HookEnabled;
+        SetCombo(OpeningAnimationPresetBox, string.IsNullOrWhiteSpace(style.OpeningAnimationPreset) ? "pop" : style.OpeningAnimationPreset);
         ThumbnailFontSizeSlider.Value = Math.Clamp(style.FontSize, (int)ThumbnailFontSizeSlider.Minimum, (int)ThumbnailFontSizeSlider.Maximum);
         ThumbnailFirstLineColorBox.Text = style.FirstLineColor;
         ThumbnailSecondLineColorBox.Text = style.SecondLineColor;
-        ThumbnailOutlineColorBox.Text = style.OutlineColor;
-        ThumbnailOutlineSizeSlider.Value = Math.Clamp(style.OutlineSize, (int)ThumbnailOutlineSizeSlider.Minimum, (int)ThumbnailOutlineSizeSlider.Maximum);
-        ThumbnailShadowCheckBox.IsChecked = style.ShadowEnabled;
-        ThumbnailShadowColorBox.Text = style.ShadowColor;
-        ThumbnailShadowOpacitySlider.Value = Math.Clamp(style.ShadowOpacity * 100, ThumbnailShadowOpacitySlider.Minimum, ThumbnailShadowOpacitySlider.Maximum);
-        ThumbnailShadowBlurSlider.Value = Math.Clamp(style.ShadowBlur, (int)ThumbnailShadowBlurSlider.Minimum, (int)ThumbnailShadowBlurSlider.Maximum);
-        ThumbnailShadowOffsetSlider.Value = Math.Clamp(style.ShadowOffset, (int)ThumbnailShadowOffsetSlider.Minimum, (int)ThumbnailShadowOffsetSlider.Maximum);
         ThumbnailBadgeCheckBox.IsChecked = style.BadgeEnabled;
         ThumbnailBadgeColorBox.Text = style.BadgeColor;
-        SetCombo(ThumbnailBadgeShapeBox, style.BadgeShape);
-        ThumbnailLineSpacingSlider.Value = Math.Clamp(style.LineSpacing, (int)ThumbnailLineSpacingSlider.Minimum, (int)ThumbnailLineSpacingSlider.Maximum);
         ThumbnailPositionSlider.Value = Math.Clamp(style.PositionY, (int)ThumbnailPositionSlider.Minimum, (int)ThumbnailPositionSlider.Maximum);
         _updatingClipControls = wasUpdating;
         _settings.ThumbnailHookStyle = CopyThumbnailHookStyle(style);
@@ -2479,7 +2470,8 @@ public partial class MainWindow : Window
         BadgeColor = style.BadgeColor,
         BadgeShape = style.BadgeShape,
         LineSpacing = style.LineSpacing,
-        PositionY = style.PositionY
+        PositionY = style.PositionY,
+        OpeningAnimationPreset = style.OpeningAnimationPreset
     };
 
     private ThumbnailHookStyle ReadThumbnailHookStyle() => new()
@@ -2490,18 +2482,19 @@ public partial class MainWindow : Window
         FontSize = (int)(ThumbnailFontSizeSlider?.Value ?? 128),
         FirstLineColor = ReadHexColor(ThumbnailFirstLineColorBox, "#FFFFFF"),
         SecondLineColor = ReadHexColor(ThumbnailSecondLineColorBox, "#FFF000"),
-        OutlineColor = ReadHexColor(ThumbnailOutlineColorBox, "#000000"),
-        OutlineSize = (int)(ThumbnailOutlineSizeSlider?.Value ?? 12),
-        ShadowEnabled = ThumbnailShadowCheckBox?.IsChecked == true,
-        ShadowColor = ReadHexColor(ThumbnailShadowColorBox, "#000000"),
-        ShadowBlur = (int)(ThumbnailShadowBlurSlider?.Value ?? 7),
-        ShadowOffset = (int)(ThumbnailShadowOffsetSlider?.Value ?? 5),
-        ShadowOpacity = (ThumbnailShadowOpacitySlider?.Value ?? 80) / 100,
+        OutlineColor = "#000000",
+        OutlineSize = 10,
+        ShadowEnabled = true,
+        ShadowColor = "#000000",
+        ShadowBlur = 7,
+        ShadowOffset = 5,
+        ShadowOpacity = 0.8,
         BadgeEnabled = ThumbnailBadgeCheckBox?.IsChecked == true,
         BadgeColor = ReadHexColor(ThumbnailBadgeColorBox, "#D9232E"),
-        BadgeShape = SelectedText(ThumbnailBadgeShapeBox, "rectangle"),
-        LineSpacing = (int)(ThumbnailLineSpacingSlider?.Value ?? 8),
-        PositionY = (int)(ThumbnailPositionSlider?.Value ?? 565)
+        BadgeShape = "rounded",
+        LineSpacing = 8,
+        PositionY = (int)(ThumbnailPositionSlider?.Value ?? 565),
+        OpeningAnimationPreset = SelectedText(OpeningAnimationPresetBox, "pop")
     };
 
     private static string ReadHexColor(System.Windows.Controls.TextBox? box, string fallback)
@@ -2531,11 +2524,6 @@ public partial class MainWindow : Window
     {
         var style = ReadThumbnailHookStyle();
         ThumbnailFontSizeLabel.Text = $"{style.FontSize} px";
-        ThumbnailOutlineSizeLabel.Text = $"{style.OutlineSize} px";
-        ThumbnailShadowBlurLabel.Text = $"{style.ShadowBlur} px";
-        ThumbnailShadowOffsetLabel.Text = $"{style.ShadowOffset} px";
-        ThumbnailShadowOpacityLabel.Text = $"{style.ShadowOpacity:P0}";
-        ThumbnailLineSpacingLabel.Text = $"{style.LineSpacing} px";
         ThumbnailPositionLabel.Text = $"{style.PositionY} / 1920 px";
     }
 
@@ -2548,13 +2536,7 @@ public partial class MainWindow : Window
         OpeningMotionCheckBox.IsEnabled = hasHook && _cts is null;
         OpeningMotionDurationBox.IsEnabled = hasHook && OpeningMotionCheckBox.IsChecked == true && _cts is null;
         var hasBadge = ThumbnailBadgeCheckBox.IsChecked == true;
-        ThumbnailBadgeShapeBox.IsEnabled = hasBadge;
         ThumbnailBadgeColorBox.IsEnabled = hasBadge;
-        var hasShadow = ThumbnailShadowCheckBox.IsChecked == true;
-        ThumbnailShadowBlurSlider.IsEnabled = hasShadow;
-        ThumbnailShadowOffsetSlider.IsEnabled = hasShadow;
-        ThumbnailShadowColorBox.IsEnabled = hasShadow;
-        ThumbnailShadowOpacitySlider.IsEnabled = hasShadow;
     }
 
     private void SetThumbnailFont(string familyName, string? filePath = null)
@@ -2585,31 +2567,39 @@ public partial class MainWindow : Window
         WordByWord = style.WordByWord,
         PositionY = style.PositionY,
         MaxLines = style.MaxLines,
-        TextCase = style.TextCase
+        TextCase = style.TextCase,
+        AnimationPreset = style.AnimationPreset
     };
 
     private void StyleControl_Changed(object sender, RoutedEventArgs e) => UpdatePreview();
     private void StyleControl_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdatePreview();
 
-    private CaptionStyle ReadStyle() => new()
+    private CaptionStyle ReadStyle()
     {
-        FontName = (FontBox?.SelectedItem as SubtitleFontOption)?.FamilyName ?? "Segoe UI",
-        FontFilePath = (FontBox?.SelectedItem as SubtitleFontOption)?.FilePath ?? string.Empty,
-        FontBold = SelectedText(FontStyleBox, "bold") is "bold" or "bold-italic",
-        FontItalic = SelectedText(FontStyleBox, "regular") is "italic" or "bold-italic",
-        FontSize = (int)(FontSizeSlider?.Value ?? 100),
-        LetterSpacing = LetterSpacingSlider?.Value ?? 0,
-        LineSpacing = (int)(LineSpacingSlider?.Value ?? 10),
-        TextColor = ReadColorChoice(TextColorBox, TextColorHexBox, "White"),
-        HighlightColor = ReadColorChoice(HighlightColorBox, HighlightColorHexBox, "Yellow"),
-        HighlightMode = SelectedText(HighlightModeBox, "color"),
-        HighlightEnabled = HighlightBox?.IsChecked == true,
-        Outline = (int)(OutlineSlider?.Value ?? 4),
-        PositionY = (int)(PositionYSlider?.Value ?? 1420),
-        MaxLines = int.TryParse(SelectedText(MaxLinesBox, "2"), out var lines) ? lines : 2,
-        WordByWord = SelectedText(MaxLinesBox, "2") == "word",
-        TextCase = SelectedText(TextCaseBox, "sentence")
-    };
+        var preset = SelectedText(SubtitlePresetBox, "karaoke-box");
+        var isClassic = preset == "classic";
+        var isBox = preset == "karaoke-box";
+        return new CaptionStyle
+        {
+            FontName = (FontBox?.SelectedItem as SubtitleFontOption)?.FamilyName ?? "Segoe UI",
+            FontFilePath = (FontBox?.SelectedItem as SubtitleFontOption)?.FilePath ?? string.Empty,
+            FontBold = true,
+            FontItalic = false,
+            FontSize = (int)(FontSizeSlider?.Value ?? 100),
+            LetterSpacing = 0,
+            LineSpacing = 12,
+            TextColor = ReadColorChoice(TextColorBox, TextColorHexBox, "White"),
+            HighlightColor = ReadColorChoice(HighlightColorBox, HighlightColorHexBox, "Yellow"),
+            HighlightMode = isBox ? "box" : "color",
+            HighlightEnabled = !isClassic,
+            Outline = isClassic ? 4 : 5,
+            PositionY = (int)(PositionYSlider?.Value ?? 1420),
+            MaxLines = 2,
+            WordByWord = false,
+            TextCase = "sentence",
+            AnimationPreset = preset
+        };
+    }
 
     private TtsOptions ReadTtsOptions() => new()
     {
@@ -2667,8 +2657,6 @@ public partial class MainWindow : Window
                  {
                      ThumbnailFirstLineColorBox.Text,
                      ThumbnailSecondLineColorBox.Text,
-                     ThumbnailOutlineColorBox.Text,
-                     ThumbnailShadowColorBox.Text,
                      ThumbnailBadgeColorBox.Text
                  })
             if (!System.Text.RegularExpressions.Regex.IsMatch(color.Trim(), @"^#[0-9A-Fa-f]{6}$"))
@@ -2685,12 +2673,10 @@ public partial class MainWindow : Window
 
     private void UpdatePreview()
     {
-        if (!_windowReady || FontSizeLabel is null || FontBox is null || TextColorBox is null || HighlightColorBox is null || HighlightBox is null) return;
+        if (!_windowReady || FontSizeLabel is null || FontBox is null || TextColorBox is null || HighlightColorBox is null || SubtitlePresetBox is null) return;
         var style = ReadStyle();
         FontSizeLabel.Text = style.FontSize + " px";
         PositionYLabel.Text = $"{style.PositionY} / 1920 px";
-        LetterSpacingLabel.Text = $"{style.LetterSpacing:0.#} px";
-        LineSpacingLabel.Text = $"{style.LineSpacing} px";
         PreviewCaption.Update(style, SubtitleFonts.ResolvePreviewFamily(FontBox.SelectedItem as SubtitleFontOption));
         var subtitlesDisabled = IsCondensedMode
             ? CondensedSubtitleCheckBox.IsChecked != true
@@ -2899,22 +2885,16 @@ public partial class MainWindow : Window
         TtsPitchSlider.IsEnabled = !busy;
         ImportScriptButton.IsEnabled = !busy;
         CopyPromptButton.IsEnabled = !busy;
-        PresetBox.IsEnabled = !busy;
-        PresetNameBox.IsEnabled = !busy;
-        SavePresetButton.IsEnabled = !busy;
-        UpdatePresetDeleteButton();
+        CustomSubtitlePresetBox.IsEnabled = !busy;
+        SubtitlePresetNameBox.IsEnabled = !busy;
+        SaveSubtitlePresetButton.IsEnabled = !busy;
+        DeleteSubtitlePresetButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace((CustomSubtitlePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        SubtitlePresetBox.IsEnabled = !busy;
         FontBox.IsEnabled = !busy;
-        FontStyleBox.IsEnabled = !busy;
-        TextCaseBox.IsEnabled = !busy;
         ImportFontButton.IsEnabled = !busy;
         FontSizeSlider.IsEnabled = !busy;
         TextColorBox.IsEnabled = !busy;
         HighlightColorBox.IsEnabled = !busy;
-        OutlineSlider.IsEnabled = !busy;
-        LetterSpacingSlider.IsEnabled = !busy;
-        LineSpacingSlider.IsEnabled = !busy;
-        HighlightBox.IsEnabled = !busy;
-        MaxLinesBox.IsEnabled = !busy;
         PositionYSlider.IsEnabled = !busy;
         ThumbnailExpander.IsEnabled = !busy;
         ThumbnailStylePanel.IsEnabled = !busy;
@@ -2952,7 +2932,7 @@ public partial class MainWindow : Window
             _manifest.HeroFrameSeconds = first?.HeroFrameSeconds;
             _manifest.ThumbnailHook = first?.ThumbnailHook ?? string.Empty;
             _manifest.ThumbnailFont = first?.ThumbnailFontName ?? "Anton";
-            _manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 2.0;
+            _manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 3.0;
         }
         else
         {
@@ -2964,7 +2944,9 @@ public partial class MainWindow : Window
                 HeroFrameSeconds = clip.HeroFrameSeconds,
                 ThumbnailHook = clip.ThumbnailHook,
                 ThumbnailFont = clip.ThumbnailFontName,
+                EnableOpeningMotion = clip.EnableOpeningMotion,
                 OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                PreserveFullFrame = clip.PreserveFullFrame,
                 Selected = clip.IsSelected,
                 Hook = clip.Hook,
                 Reason = clip.Reason,
@@ -3019,12 +3001,13 @@ public partial class MainWindow : Window
 
     private void OpeningMotionDuration_Changed(object sender, SelectionChangedEventArgs e)
     {
-        var tag = (OpeningMotionDurationBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "2.0";
+        if (!_windowReady || _updatingClipControls) return;
+        var tag = (OpeningMotionDurationBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "3.0";
         if (double.TryParse(tag, NumberStyles.Any, CultureInfo.InvariantCulture, out var sec))
         {
             _settings.OpeningMotionDurationSeconds = sec;
             SettingsStore.Save(_settings);
-            if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
+            if (ClipList.SelectedItem is not ClipCandidate clip) return;
             clip.OpeningMotionDurationSeconds = sec;
             SaveManifestEdits();
         }
@@ -3055,10 +3038,11 @@ public partial class MainWindow : Window
 
     private void OpeningMotion_Changed(object sender, RoutedEventArgs e)
     {
+        if (!_windowReady || _updatingClipControls) return;
         var isChecked = OpeningMotionCheckBox.IsChecked == true;
         _settings.EnableOpeningMotion = isChecked;
         SettingsStore.Save(_settings);
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
+        if (ClipList.SelectedItem is not ClipCandidate clip) return;
         clip.EnableOpeningMotion = isChecked;
         SaveManifestEdits();
         UpdateThumbnailStyleControlStates();

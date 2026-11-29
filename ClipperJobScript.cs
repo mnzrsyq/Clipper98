@@ -57,7 +57,7 @@ public static class ClipperJobScript
             manifest.HeroFrameSeconds = first?.HeroFrameSeconds;
             manifest.ThumbnailHook = first?.ThumbnailHook ?? string.Empty;
             manifest.ThumbnailFont = first?.ThumbnailFontName ?? "Anton";
-            manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 2.0;
+            manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 3.0;
         }
         else
         {
@@ -70,7 +70,9 @@ public static class ClipperJobScript
                 HeroFrameSeconds = clip.HeroFrameSeconds,
                 ThumbnailHook = clip.ThumbnailHook,
                 ThumbnailFont = clip.ThumbnailFontName,
+                EnableOpeningMotion = clip.EnableOpeningMotion,
                 OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                PreserveFullFrame = clip.PreserveFullFrame,
                 Selected = clip.IsSelected,
                 Hook = clip.Hook,
                 Reason = clip.Reason,
@@ -195,7 +197,9 @@ public static class ClipperJobScript
                         ? manifest.ThumbnailHook
                         : (string.IsNullOrWhiteSpace(manifest.CondensedSummary) ? "RINGKASAN VIDEO" : manifest.CondensedSummary),
                     ThumbnailFontName = !string.IsNullOrWhiteSpace(manifest.ThumbnailFont) ? manifest.ThumbnailFont : "Anton",
-                    OpeningMotionDurationSeconds = manifest.OpeningMotionDurationSeconds ?? 2.0,
+                    EnableOpeningMotion = true,
+                    OpeningMotionDurationSeconds = manifest.OpeningMotionDurationSeconds ?? 3.0,
+                    PreserveFullFrame = false,
                     Hook = string.IsNullOrWhiteSpace(manifest.CondensedSummary) ? "Condensed video" : manifest.CondensedSummary,
                     Reason = $"{orderedSegments.Count} segments retained · output about {TimeSpan.FromSeconds(keptDuration):hh\\:mm\\:ss}",
                     KeptSegments = orderedSegments,
@@ -238,7 +242,9 @@ public static class ClipperJobScript
                 HeroFrameSeconds = item.HeroFrameSeconds ?? (item.StartSeconds + (item.EndSeconds - item.StartSeconds) / 2.0),
                 ThumbnailHook = !string.IsNullOrWhiteSpace(item.ThumbnailHook) ? item.ThumbnailHook : item.Hook,
                 ThumbnailFontName = !string.IsNullOrWhiteSpace(item.ThumbnailFont) ? item.ThumbnailFont : "Anton",
-                OpeningMotionDurationSeconds = item.OpeningMotionDurationSeconds ?? 2.0,
+                EnableOpeningMotion = item.EnableOpeningMotion ?? true,
+                OpeningMotionDurationSeconds = item.OpeningMotionDurationSeconds ?? 3.0,
+                PreserveFullFrame = item.PreserveFullFrame ?? false,
                 IsSelected = item.Selected,
                 Hook = item.Hook,
                 Reason = item.Reason,

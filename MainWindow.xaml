@@ -233,74 +233,39 @@
             </ComboBox>
             <Separator Margin="0,12,0,8" />
             <TextBlock Text="PRESET" FontWeight="Bold" Margin="0,0,0,3" />
-            <ComboBox x:Name="PresetBox" SelectionChanged="PresetBox_SelectionChanged" SelectedIndex="0">
-              <ComboBoxItem Content="Bold Pop - balanced" />
-              <ComboBoxItem Content="Clean White" />
-              <ComboBoxItem Content="Yellow Focus" />
-            </ComboBox>
-            <TextBlock Text="SAVE CURRENT PRESET" FontWeight="Bold" Margin="0,7,0,3" />
-            <DockPanel LastChildFill="True">
-              <Button x:Name="DeletePresetButton" DockPanel.Dock="Right" Content="DELETE" Padding="5,2" Margin="5,0,0,0" IsEnabled="False" Click="DeletePresetButton_Click" />
-              <Button x:Name="SavePresetButton" DockPanel.Dock="Right" Content="SAVE" Padding="5,2" Margin="5,0,0,0" Click="SavePresetButton_Click" />
-              <TextBox x:Name="PresetNameBox" ToolTip="Subtitle preset name." />
+            <ComboBox x:Name="CustomSubtitlePresetBox" SelectionChanged="CustomSubtitlePresetBox_SelectionChanged" ToolTip="Saved custom subtitle presets." />
+            <DockPanel LastChildFill="True" Margin="0,5,0,9">
+              <Button x:Name="DeleteSubtitlePresetButton" DockPanel.Dock="Right" Content="DELETE" Padding="6,2" Margin="5,0,0,0" IsEnabled="False" Click="DeleteSubtitlePresetButton_Click" />
+              <Button x:Name="SaveSubtitlePresetButton" DockPanel.Dock="Right" Content="SAVE" Padding="6,2" Margin="5,0,0,0" Click="SaveSubtitlePresetButton_Click" />
+              <TextBox x:Name="SubtitlePresetNameBox" ToolTip="Custom subtitle preset name." />
             </DockPanel>
+            <TextBlock Text="STYLE" FontWeight="Bold" Margin="0,0,0,3" />
+            <ComboBox x:Name="SubtitlePresetBox" SelectionChanged="SubtitlePresetBox_SelectionChanged" SelectedIndex="1" ToolTip="CapCut-style subtitle style (controls animation &amp; highlight mode).">
+              <ComboBoxItem Content="CapCut Pop (Scale Bounce)" Tag="pop" />
+              <ComboBoxItem Content="Karaoke Box (Word Pill)" Tag="karaoke-box" />
+              <ComboBoxItem Content="Karaoke Color (Word Highlight)" Tag="karaoke-color" />
+              <ComboBoxItem Content="Clean Classic (Fade)" Tag="classic" />
+            </ComboBox>
             <TextBlock Text="FONT" FontWeight="Bold" Margin="0,9,0,3" />
             <DockPanel LastChildFill="True">
               <Button x:Name="ImportFontButton" DockPanel.Dock="Right" Content="IMPORT FONT" Margin="6,0,0,0" Padding="6,2" Click="ImportFontButton_Click" ToolTip="Copy a .ttf or .otf file to this Windows account's Clipper 98 fonts folder." />
               <ComboBox x:Name="FontBox" DisplayMemberPath="DisplayName" IsTextSearchEnabled="True" SelectionChanged="FontBox_SelectionChanged" />
             </DockPanel>
-            <TextBlock Text="FONT STYLE" FontWeight="Bold" Margin="0,7,0,3" />
-            <ComboBox x:Name="FontStyleBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
-              <ComboBoxItem Content="Regular" Tag="regular" />
-              <ComboBoxItem Content="Bold" Tag="bold" />
-              <ComboBoxItem Content="Italic" Tag="italic" />
-              <ComboBoxItem Content="Bold Italic" Tag="bold-italic" />
-            </ComboBox>
-            <TextBlock Text="LETTER CASE" FontWeight="Bold" Margin="0,7,0,3" />
-            <ComboBox x:Name="TextCaseBox" SelectionChanged="StyleControl_Changed" SelectedIndex="0">
-              <ComboBoxItem Content="Sentence case" Tag="sentence" />
-              <ComboBoxItem Content="lowercase" Tag="lowercase" />
-              <ComboBoxItem Content="UPPERCASE" Tag="uppercase" />
-              <ComboBoxItem Content="Title Case" Tag="title" />
-              <ComboBoxItem Content="tOGGLE cASE" Tag="toggle" />
-            </ComboBox>
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="SIZE" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="FontSizeLabel" Text="100 px" HorizontalAlignment="Right" />
             </DockPanel>
-            <Slider x:Name="FontSizeSlider" Minimum="80" Maximum="120" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <Slider x:Name="FontSizeSlider" Minimum="64" Maximum="120" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
             <TextBlock Text="TEXT COLOR" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="TextColorBox" SelectionChanged="ColorChoice_Changed" SelectedIndex="0">
               <ComboBoxItem Content="White" Tag="White" /><ComboBoxItem Content="Yellow" Tag="Yellow" /><ComboBoxItem Content="Pink" Tag="Pink" /><ComboBoxItem Content="Red" Tag="Red" /><ComboBoxItem Content="Custom HEX" Tag="custom" />
             </ComboBox>
             <TextBox x:Name="TextColorHexBox" Text="#FFFFFF" Margin="0,3,0,0" ToolTip="Enter a color in #RRGGBB format." TextChanged="ColorHex_TextChanged" />
-            <TextBlock Text="HIGHLIGHTED WORD COLOR" FontWeight="Bold" Margin="0,7,0,3" />
+            <TextBlock Text="HIGHLIGHT COLOR" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="HighlightColorBox" SelectionChanged="ColorChoice_Changed" SelectedIndex="1">
               <ComboBoxItem Content="White" Tag="White" /><ComboBoxItem Content="Yellow" Tag="Yellow" /><ComboBoxItem Content="Pink" Tag="Pink" /><ComboBoxItem Content="Red" Tag="Red" /><ComboBoxItem Content="Custom HEX" Tag="custom" />
             </ComboBox>
             <TextBox x:Name="HighlightColorHexBox" Text="#FFD329" Margin="0,3,0,0" ToolTip="Enter a highlight color in #RRGGBB format." TextChanged="ColorHex_TextChanged" />
-            <TextBlock Text="HIGHLIGHT STYLE" FontWeight="Bold" Margin="0,7,0,3" />
-            <ComboBox x:Name="HighlightModeBox" SelectionChanged="StyleControl_Changed" SelectedIndex="0">
-              <ComboBoxItem Content="Change text color" Tag="color" /><ComboBoxItem Content="Box behind the word" Tag="box" />
-            </ComboBox>
-            <TextBlock Text="OUTLINE" FontWeight="Bold" Margin="0,7,0,3" />
-            <Slider x:Name="OutlineSlider" Minimum="1" Maximum="10" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
-            <DockPanel Margin="0,7,0,0">
-              <TextBlock Text="LETTER SPACING" FontWeight="Bold" VerticalAlignment="Center" ToolTip="ASS letter spacing in output pixels." />
-              <TextBlock x:Name="LetterSpacingLabel" Text="0 px" HorizontalAlignment="Right" />
-            </DockPanel>
-            <Slider x:Name="LetterSpacingSlider" Minimum="-5" Maximum="12" Value="0" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Space between characters in the rendered video." />
-            <CheckBox x:Name="HighlightBox" Content="Highlight the spoken word" IsChecked="True" Margin="0,5,0,0" Checked="StyleControl_Changed" Unchecked="StyleControl_Changed" />
-
-            <TextBlock Text="LINE COUNT" FontWeight="Bold" Margin="0,10,0,3" />
-            <ComboBox x:Name="MaxLinesBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
-              <ComboBoxItem Content="One word" Tag="word" /><ComboBoxItem Content="1 line" Tag="1" /><ComboBoxItem Content="2 lines" Tag="2" />
-            </ComboBox>
-            <DockPanel Margin="0,9,0,0">
-              <TextBlock Text="LINE SPACING" FontWeight="Bold" VerticalAlignment="Center" />
-              <TextBlock x:Name="LineSpacingLabel" Text="10 px" HorizontalAlignment="Right" />
-            </DockPanel>
-            <Slider x:Name="LineSpacingSlider" Minimum="0" Maximum="60" Value="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Additional space between subtitle lines in output pixels." />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="VERTICAL POSITION" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="PositionYLabel" Text="1420 / 1920 px" HorizontalAlignment="Right" />
@@ -310,7 +275,7 @@
 
             <Separator Margin="0,11,0,8" />
             <TextBlock x:Name="FramingHeaderText" Text="SELECTED CLIP FRAMING" FontWeight="Bold" Margin="0,0,0,4" />
-            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: crop follows the main face. Off: show the full frame over a blurred background." />
+            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" IsChecked="True" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: crop follows the main face. Off: show the full frame over a blurred background." />
             <TextBlock x:Name="SmartCropHelpText" Text="If Smart Crop cannot detect a face for at least two seconds, the preview temporarily shows the full video over a blurred background." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="PNG FRAME" FontWeight="Bold" VerticalAlignment="Center" />
@@ -334,7 +299,14 @@
                 <ComboBox x:Name="ThumbnailFontBox" DisplayMemberPath="DisplayName" IsTextSearchEnabled="True" SelectionChanged="ThumbnailFontBox_SelectionChanged" ToolTip="Pilih font yang terpasang di Windows atau yang sudah diimpor ke Clipper." />
                 <Expander x:Name="ThumbnailStyleExpander" Header="HOOK STYLE" IsExpanded="True" Margin="0,7,0,0">
                   <StackPanel x:Name="ThumbnailStylePanel" Margin="4,5,2,2">
-                    <DockPanel Margin="0,0,0,2">
+                    <TextBlock Text="OPENING ANIMATION PRESET" FontWeight="Bold" Margin="0,0,0,2" />
+                    <ComboBox x:Name="OpeningAnimationPresetBox" SelectedIndex="0" SelectionChanged="ThumbnailStyle_Changed" ToolTip="Preset animasi Opening Video Motion Composite.">
+                      <ComboBoxItem Content="Pop Bounce (Ease Out)" Tag="pop" />
+                      <ComboBoxItem Content="Slide Up + Fade" Tag="slide" />
+                      <ComboBoxItem Content="Zoom Punch" Tag="zoom" />
+                      <ComboBoxItem Content="Clean Fade" Tag="fade" />
+                    </ComboBox>
+                    <DockPanel Margin="0,7,0,2">
                       <TextBlock Text="FONT SIZE" FontWeight="Bold" VerticalAlignment="Center" />
                       <TextBlock x:Name="ThumbnailFontSizeLabel" Text="128 px" HorizontalAlignment="Right" />
                     </DockPanel>
@@ -344,44 +316,8 @@
                     <TextBlock Text="SECOND LINE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,5,0,2" />
                     <TextBox x:Name="ThumbnailSecondLineColorBox" Text="#FFF000" TextChanged="ThumbnailStyle_Changed" />
                     <CheckBox x:Name="ThumbnailBadgeCheckBox" Content="Show first-line badge" IsChecked="True" Margin="0,7,0,2" Checked="ThumbnailStyle_Changed" Unchecked="ThumbnailStyle_Changed" />
-                    <TextBlock Text="BADGE SHAPE" FontWeight="Bold" Margin="0,3,0,2" />
-                    <ComboBox x:Name="ThumbnailBadgeShapeBox" SelectedIndex="0" SelectionChanged="ThumbnailStyle_Changed">
-                      <ComboBoxItem Content="Square corners" Tag="rectangle" />
-                      <ComboBoxItem Content="Rounded corners" Tag="rounded" />
-                      <ComboBoxItem Content="Pill" Tag="pill" />
-                    </ComboBox>
-                    <TextBlock Text="BADGE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,5,0,2" />
+                    <TextBlock Text="BADGE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,4,0,2" />
                     <TextBox x:Name="ThumbnailBadgeColorBox" Text="#D9232E" TextChanged="ThumbnailStyle_Changed" />
-                    <TextBlock Text="OUTLINE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,5,0,2" />
-                    <TextBox x:Name="ThumbnailOutlineColorBox" Text="#000000" TextChanged="ThumbnailStyle_Changed" />
-                    <DockPanel Margin="0,7,0,2">
-                      <TextBlock Text="OUTLINE SIZE" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock x:Name="ThumbnailOutlineSizeLabel" Text="12 px" HorizontalAlignment="Right" />
-                    </DockPanel>
-                    <Slider x:Name="ThumbnailOutlineSizeSlider" Minimum="0" Maximum="32" Value="12" TickFrequency="1" ValueChanged="ThumbnailStyle_Changed" />
-                    <CheckBox x:Name="ThumbnailShadowCheckBox" Content="Enable shadow" IsChecked="True" Margin="0,5,0,2" Checked="ThumbnailStyle_Changed" Unchecked="ThumbnailStyle_Changed" />
-                    <TextBlock Text="SHADOW COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,3,0,2" />
-                    <TextBox x:Name="ThumbnailShadowColorBox" Text="#000000" TextChanged="ThumbnailStyle_Changed" />
-                    <DockPanel Margin="0,5,0,2">
-                      <TextBlock Text="SHADOW STRENGTH" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock x:Name="ThumbnailShadowOpacityLabel" Text="80%" HorizontalAlignment="Right" />
-                    </DockPanel>
-                    <Slider x:Name="ThumbnailShadowOpacitySlider" Minimum="0" Maximum="100" Value="80" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="ThumbnailStyle_Changed" />
-                    <DockPanel Margin="0,3,0,2">
-                      <TextBlock Text="SHADOW BLUR" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock x:Name="ThumbnailShadowBlurLabel" Text="7 px" HorizontalAlignment="Right" />
-                    </DockPanel>
-                    <Slider x:Name="ThumbnailShadowBlurSlider" Minimum="0" Maximum="24" Value="7" TickFrequency="1" ValueChanged="ThumbnailStyle_Changed" />
-                    <DockPanel Margin="0,3,0,2">
-                      <TextBlock Text="SHADOW OFFSET" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock x:Name="ThumbnailShadowOffsetLabel" Text="5 px" HorizontalAlignment="Right" />
-                    </DockPanel>
-                    <Slider x:Name="ThumbnailShadowOffsetSlider" Minimum="0" Maximum="24" Value="5" TickFrequency="1" ValueChanged="ThumbnailStyle_Changed" />
-                    <DockPanel Margin="0,7,0,2">
-                      <TextBlock Text="LINE SPACING" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock x:Name="ThumbnailLineSpacingLabel" Text="8 px" HorizontalAlignment="Right" />
-                    </DockPanel>
-                    <Slider x:Name="ThumbnailLineSpacingSlider" Minimum="0" Maximum="80" Value="8" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="ThumbnailStyle_Changed" />
                     <DockPanel Margin="0,7,0,2">
                       <TextBlock Text="VERTICAL POSITION" FontWeight="Bold" VerticalAlignment="Center" />
                       <TextBlock x:Name="ThumbnailPositionLabel" Text="565 / 1920 px" HorizontalAlignment="Right" />
@@ -390,14 +326,14 @@
                   </StackPanel>
                 </Expander>
                 <DockPanel Margin="0,8,0,2">
-                  <CheckBox x:Name="OpeningMotionCheckBox" Content="Opening Video Motion Composite" VerticalAlignment="Center" Checked="OpeningMotion_Changed" Unchecked="OpeningMotion_Changed" ToolTip="Tambahkan animasi motion pop-in hook di awal video klip" />
+                  <CheckBox x:Name="OpeningMotionCheckBox" Content="Opening Video Motion Composite" IsChecked="True" VerticalAlignment="Center" Checked="OpeningMotion_Changed" Unchecked="OpeningMotion_Changed" ToolTip="Tambahkan animasi motion pop-in hook di awal video klip" />
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock Text="Durasi:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                    <ComboBox x:Name="OpeningMotionDurationBox" Width="68" Height="26" MinHeight="22" SelectionChanged="OpeningMotionDuration_Changed" ToolTip="Durasi animasi opening motion hook (default 2.0s, mengikuti last setting)">
+                    <ComboBox x:Name="OpeningMotionDurationBox" Width="68" Height="26" MinHeight="22" SelectionChanged="OpeningMotionDuration_Changed" ToolTip="Durasi animasi opening motion hook (default 3.0s)">
                       <ComboBoxItem Content="1.5s" Tag="1.5" />
-                      <ComboBoxItem Content="2.0s" Tag="2.0" IsSelected="True" />
+                      <ComboBoxItem Content="2.0s" Tag="2.0" />
                       <ComboBoxItem Content="2.5s" Tag="2.5" />
-                      <ComboBoxItem Content="3.0s" Tag="3.0" />
+                      <ComboBoxItem Content="3.0s" Tag="3.0" IsSelected="True" />
                       <ComboBoxItem Content="4.0s" Tag="4.0" />
                     </ComboBox>
                   </StackPanel>

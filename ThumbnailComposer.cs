@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -102,6 +103,7 @@ public static class ThumbnailComposer
             new SolidColorBrush(color), 1.0)
         {
             MaxTextWidth = 960,
+            TextAlignment = TextAlignment.Center,
             Trimming = TextTrimming.CharacterEllipsis
         };
         return (layout, layout.BuildGeometry(new WpfPoint(0, 0)), new SolidColorBrush(color));
@@ -235,22 +237,24 @@ public static class ThumbnailComposer
         string? cropExpression,
         bool preserveFullFrame,
         ThumbnailHookStyle hookStyle,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<SmartCropSegment>? fullFrameSegments = null)
     {
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
         var hasHook = hookStyle.HookEnabled;
         var overlayPath = Path.Combine(workDir, "thumbnail_hook.png");
         if (hasHook) WriteHookOverlayPng(overlayPath, hookText, hookStyle);
 
+        var useFullFrame = preserveFullFrame || IsHeroInFullFrameSegment(relativeHeroSeconds, fullFrameSegments);
         string baseFilter;
-        if (preserveFullFrame)
+        if (useFullFrame)
         {
-            baseFilter = "[0:v]split=2[widebg][widefg];[widebg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[bg];[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base]";
+            baseFilter = "[0:v]format=yuv420p,split=2[widebg][widefg];[widebg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[bg];[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[base]";
         }
         else
         {
-            var x = string.IsNullOrWhiteSpace(cropExpression) ? "(in_w-out_w)/2" : cropExpression;
-            baseFilter = $"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0[base]";
+            var x = ShiftCropExpressionTime(cropExpression, relativeHeroSeconds);
+            baseFilter = $"[0:v]format=yuv420p,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0[base]";
         }
         var filter = hasHook
             ? $"{baseFilter};[1:v]format=rgba[hook];[base][hook]overlay=0:0:format=auto[out]"
@@ -286,35 +290,45 @@ public static class ThumbnailComposer
         bool preserveFullFrame,
         ThumbnailHookStyle hookStyle,
         double openingDurationSeconds,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<SmartCropSegment>? fullFrameSegments = null,
+        RenderPerformanceOptions? performance = null)
     {
+        var perf = performance ?? new RenderPerformanceOptions();
+        var renderThreads = perf.ResolveThreads();
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
         var overlayPath = Path.Combine(workDir, "thumbnail_hook.png");
         WriteHookOverlayPng(overlayPath, hookText, hookStyle);
 
+        var duration = openingDurationSeconds > 0 ? openingDurationSeconds : 3.0;
+        var useFullFrame = preserveFullFrame || IsHeroInFullFrameSegment(relativeHeroSeconds, fullFrameSegments);
         string vFilter;
-        if (preserveFullFrame)
+        if (useFullFrame)
         {
-            vFilter = "[0:v]fps=30,split=2[widebg][widefg];[widebg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[bg];[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,scale=1080:1920[base]";
+            vFilter = "[0:v]setpts=PTS-STARTPTS,format=yuv420p,split=2[widebg][widefg];[widebg]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,boxblur=8:2,scale=1080:1920:flags=bilinear[bg];[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,scale=1080:1920,format=yuv420p[base_raw]";
         }
         else
         {
-            var x = string.IsNullOrWhiteSpace(cropExpression) ? "(in_w-out_w)/2" : cropExpression;
-            vFilter = $"[0:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0,scale=1080:1920[base]";
+            var x = ShiftCropExpressionTime(cropExpression, relativeHeroSeconds);
+            vFilter = $"[0:v]setpts=PTS-STARTPTS,format=yuv420p,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0,scale=1080:1920,format=yuv420p[base_raw]";
         }
 
-        var duration = openingDurationSeconds > 0 ? openingDurationSeconds : 2.0;
+        // Subtle CapCut-style camera push-in on the background during the opening hook.
+        var durStr = duration.ToString("0.###", Inv);
+        var bgPush = $"[base_raw]scale=w='trunc(iw*(1+0.05*min(t/{durStr},1))/2)*2':h='trunc(ih*(1+0.05*min(t/{durStr},1))/2)*2':eval=frame,crop=1080:1920,format=yuv420p[base]";
         var hasAudio = (await MediaProbe.ProbeAsync(sourceVideo, ct)).HasAudio;
-        const string scale = "if(lt(t,0.28),0.3+0.9*t/0.28,if(lt(t,0.42),1.2-(t-0.28)*0.2/0.14,1))";
-        var filter = $"{vFilter};[1:v]scale=w='iw*({scale})':h='ih*({scale})':eval=frame[hook];[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto[vout]";
+        var filter = BuildOpeningAnimationFilter(vFilter, bgPush, hookStyle.OpeningAnimationPreset);
 
-        var args = new List<string>
+        var baseArgs = new List<string>
         {
             "-y",
+            "-hwaccel", "auto",
+            "-threads", renderThreads.ToString(CultureInfo.InvariantCulture),
             "-ss", relativeHeroSeconds.ToString("0.###", Inv),
             "-t", duration.ToString("0.###", Inv),
             "-i", sourceVideo,
             "-loop", "1", "-framerate", "30", "-i", overlayPath,
+            "-filter_complex_threads", renderThreads.ToString(CultureInfo.InvariantCulture),
             "-filter_complex", filter,
             "-map", "[vout]"
         };
@@ -322,30 +336,24 @@ public static class ThumbnailComposer
         if (hasAudio)
         {
             var fadeStart = Math.Max(0.2, duration - 0.25);
-            args.AddRange(["-map", "0:a", "-af", $"afade=t=out:st={fadeStart.ToString("0.###", Inv)}:d=0.25,aresample=48000"]);
+            var durStrAudio = duration.ToString("0.###", Inv);
+            baseArgs.AddRange(["-map", "0:a", "-af", $"aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,afade=t=out:st={fadeStart.ToString("0.###", Inv)}:d=0.25,apad,atrim=0:{durStrAudio}"]);
         }
         else
         {
-            args.AddRange(["-f", "lavfi", "-t", duration.ToString("0.###", Inv), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-map", "2:a"]);
+            baseArgs.AddRange(["-f", "lavfi", "-t", duration.ToString("0.###", Inv), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-map", "2:a"]);
         }
 
-        args.AddRange([
-            "-c:v", "h264_amf", "-quality", "speed", "-b:v", "8M", "-pix_fmt", "yuv420p", "-r", "30",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        var tailArgs = new List<string>
+        {
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-t", duration.ToString("0.###", Inv),
             outputOpeningMp4
-        ]);
+        };
 
-        var res = await ProcessRunner.RunAsync(ffmpeg, args, workDir, null, ct);
-        if (res.ExitCode != 0)
-        {
-            if (File.Exists(outputOpeningMp4)) File.Delete(outputOpeningMp4);
-            var codecIndex = args.IndexOf("h264_amf");
-            args[codecIndex] = "libx264";
-            args.RemoveRange(codecIndex + 1, 4);
-            args.InsertRange(codecIndex + 1, ["-preset", "veryfast", "-crf", "20"]);
-            res = await ProcessRunner.RunAsync(ffmpeg, args, workDir, null, ct);
-        }
+        var res = await FfmpegEncoderHelper.RunWithFallbackAsync(
+            ffmpeg, baseArgs, tailArgs, outputOpeningMp4, workDir, perf, null, ct);
         if (res.ExitCode != 0 || !File.Exists(outputOpeningMp4))
             throw new InvalidOperationException("Gagal merender Opening Video Motion Composite. " + res.Tail());
 
@@ -357,52 +365,95 @@ public static class ThumbnailComposer
         string mainVideoMp4,
         string finalOutputMp4,
         string workDir,
-        CancellationToken ct)
+        CancellationToken ct,
+        RenderPerformanceOptions? performance = null)
     {
+        var perf = performance ?? new RenderPerformanceOptions();
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
-        var concatList = Path.Combine(workDir, "opening_concat.txt");
-        var lines = new[]
-        {
-            "ffconcat version 1.0",
-            "file '" + Path.GetFullPath(openingMp4).Replace("\\", "/").Replace("'", "'\\''") + "'",
-            "file '" + Path.GetFullPath(mainVideoMp4).Replace("\\", "/").Replace("'", "'\\''") + "'"
-        };
-        await File.WriteAllLinesAsync(concatList, lines, new UTF8Encoding(false), ct);
+        var renderThreads = perf.ResolveThreads();
+        var openingProbe = await MediaProbe.ProbeAsync(openingMp4, ct);
+        var mainProbe = await MediaProbe.ProbeAsync(mainVideoMp4, ct);
 
-        // Coba direct stream copy terlebih dahulu
-        var argsCopy = new List<string>
+        // Gunakan concat filter agar PTS video & audio tersinkronisasi presisi tanpa drift AAC.
+        var baseArgs = new List<string>
         {
             "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", concatList,
-            "-c", "copy",
-            "-movflags", "+faststart",
-            finalOutputMp4
-        };
-
-        var copyRes = await ProcessRunner.RunAsync(ffmpeg, argsCopy, workDir, null, ct);
-        if (copyRes.ExitCode == 0 && File.Exists(finalOutputMp4) && new FileInfo(finalOutputMp4).Length > 10_000)
-            return;
-
-        // Fallback filter complex concat jika stream parameter berbeda
-        var argsReencode = new List<string>
-        {
-            "-y",
+            "-threads", renderThreads.ToString(CultureInfo.InvariantCulture),
             "-i", openingMp4,
-            "-i", mainVideoMp4,
-            "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[vout][aout]",
-            "-map", "[vout]",
-            "-map", "[aout]",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k",
+            "-i", mainVideoMp4
+        };
+
+        string filterComplex;
+        if (openingProbe.HasAudio && mainProbe.HasAudio)
+        {
+            filterComplex = "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v0];[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v1];[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]";
+        }
+        else if (openingProbe.HasAudio)
+        {
+            var mainDur = Math.Max(0.1, mainProbe.DurationSeconds ?? 1.0).ToString("0.###", Inv);
+            baseArgs.AddRange(["-f", "lavfi", "-t", mainDur, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
+            filterComplex = "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v0];[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v1];[2:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]";
+        }
+        else
+        {
+            filterComplex = "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v1];[v0][v1]concat=n=2:v=1:a=0[vout]";
+        }
+
+        baseArgs.AddRange([
+            "-filter_complex_threads", renderThreads.ToString(CultureInfo.InvariantCulture),
+            "-filter_complex", filterComplex,
+            "-map", "[vout]"
+        ]);
+        if (openingProbe.HasAudio || mainProbe.HasAudio) baseArgs.AddRange(["-map", "[aout]"]);
+
+        var tailArgs = new List<string>
+        {
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart",
             finalOutputMp4
         };
 
-        var reencodeRes = await ProcessRunner.RunAsync(ffmpeg, argsReencode, workDir, null, ct);
-        if (reencodeRes.ExitCode != 0 || !File.Exists(finalOutputMp4))
-            throw new InvalidOperationException("Gagal menggabungkan Opening Motion dengan video utama. " + reencodeRes.Tail());
+        var res = await FfmpegEncoderHelper.RunWithFallbackAsync(
+            ffmpeg, baseArgs, tailArgs, finalOutputMp4, workDir, perf, null, ct);
+        if (res.ExitCode != 0 || !File.Exists(finalOutputMp4))
+            throw new InvalidOperationException("Gagal menggabungkan Opening Motion dengan video utama. " + res.Tail(15));
+    }
+
+    private static bool IsHeroInFullFrameSegment(double relativeHeroSeconds, IReadOnlyList<SmartCropSegment>? segments) =>
+        segments is not null && segments.Any(seg => relativeHeroSeconds >= seg.Start && relativeHeroSeconds <= seg.End);
+
+    private static string ShiftCropExpressionTime(string? cropExpression, double relativeHeroSeconds)
+    {
+        if (string.IsNullOrWhiteSpace(cropExpression))
+            return "(in_w-out_w)/2";
+        if (relativeHeroSeconds <= 0.001)
+            return cropExpression;
+        var offset = relativeHeroSeconds.ToString("0.###", Inv);
+        return Regex.Replace(cropExpression, @"\bt\b", $"(t+{offset})");
+    }
+
+    private static string BuildOpeningAnimationFilter(string vFilter, string bgPush, string? preset)
+    {
+        var key = (preset ?? "pop").Trim().ToLowerInvariant();
+        return key switch
+        {
+            "slide" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.22:alpha=1[hook];" +
+                "[base][hook]overlay=(W-w)/2:'if(lt(t,0.32),90*(1-t/0.32)*(1-t/0.32),0)':shortest=1:format=auto,format=yuv420p[vout]",
+            "zoom" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.12:alpha=1," +
+                "scale=w='iw*(if(lt(t,0.28),1+0.45*(1-t/0.28)*(1-t/0.28),1))':h='ih*(if(lt(t,0.28),1+0.45*(1-t/0.28)*(1-t/0.28),1))':eval=frame,format=rgba[hook];" +
+                "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",
+            "fade" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.35:alpha=1[hook];" +
+                "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",
+            _ => // "pop"
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.14:alpha=1," +
+                "scale=w='iw*(if(lt(t,0.22),0.55+0.53*(1-(1-t/0.22)*(1-t/0.22)),if(lt(t,0.36),1.08-0.08*((t-0.22)/0.14),1)))':" +
+                "h='ih*(if(lt(t,0.22),0.55+0.53*(1-(1-t/0.22)*(1-t/0.22)),if(lt(t,0.36),1.08-0.08*((t-0.22)/0.14),1)))':eval=frame,format=rgba[hook];" +
+                "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]"
+        };
     }
 
     private static string EscapeFilterPath(string path) =>

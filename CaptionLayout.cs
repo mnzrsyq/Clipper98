@@ -4,8 +4,8 @@ public static class CaptionLayout
 {
     public const double SafeWidth = 920;
 
-    public const double HighlightBoxExtraWidth = 3;
-    public const double HighlightBoxExtraHeight = 2;
+    public const double HighlightBoxExtraWidth = 20;
+    public const double HighlightBoxExtraHeight = 16;
 
     public static int CharactersPerLine(int fontSize, double letterSpacing) =>
         Math.Clamp((int)(SafeWidth / Math.Max(1, fontSize * 0.62 + letterSpacing)), 10, 40);

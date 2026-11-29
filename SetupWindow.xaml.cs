@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace Clipper98;
 
@@ -15,7 +16,9 @@ public partial class SetupWindow : Window
         InitializeComponent();
         _missingComponents = missingComponents;
         _settings = settings;
+        _settings.Performance ??= new RenderPerformanceOptions();
         NightModeCheckBox.IsChecked = settings.NightMode;
+        LoadPerformanceControls(_settings.Performance);
         _themeReady = true;
         ChecksBox.Text = report;
         DownloadMissingButton.Content = missingComponents.Count == 0
@@ -35,6 +38,60 @@ public partial class SetupWindow : Window
         SettingsStore.Save(_settings);
         ThemeManager.Apply(_settings.NightMode);
     }
+
+    private void LoadPerformanceControls(RenderPerformanceOptions perf)
+    {
+        SelectByTag(EncoderModeBox, perf.EncoderMode);
+        SelectByTag(ParallelClipsBox, perf.ParallelClips.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SelectByTag(ThreadsPerRenderBox, perf.ThreadsPerRender.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SelectByTag(ProcessPriorityBox, perf.ProcessPriority);
+        SelectByTag(CpuPresetBox, perf.CpuPreset);
+    }
+
+    private void PerformanceControl_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_themeReady) return;
+        var perf = _settings.Performance ??= new RenderPerformanceOptions();
+        perf.EncoderMode = SelectedTag(EncoderModeBox, "auto");
+        perf.ParallelClips = int.TryParse(SelectedTag(ParallelClipsBox, "0"), out var parallel) ? parallel : 0;
+        perf.ThreadsPerRender = int.TryParse(SelectedTag(ThreadsPerRenderBox, "0"), out var threads) ? threads : 0;
+        perf.ProcessPriority = SelectedTag(ProcessPriorityBox, "above_normal");
+        perf.CpuPreset = SelectedTag(CpuPresetBox, "ultrafast");
+        ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
+        SettingsStore.Save(_settings);
+    }
+
+    private void MaxPowerPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        _themeReady = false;
+        var perf = _settings.Performance ??= new RenderPerformanceOptions();
+        perf.EncoderMode = "auto";
+        perf.ParallelClips = Math.Clamp(Environment.ProcessorCount >= 8 ? 3 : 2, 2, 4);
+        perf.ThreadsPerRender = 0;
+        perf.ProcessPriority = "high";
+        perf.CpuPreset = "ultrafast";
+        LoadPerformanceControls(perf);
+        _themeReady = true;
+        ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
+        SettingsStore.Save(_settings);
+    }
+
+    private static void SelectByTag(System.Windows.Controls.ComboBox box, string? tag)
+    {
+        var target = (tag ?? string.Empty).Trim();
+        foreach (var item in box.Items.OfType<System.Windows.Controls.ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedItem = item;
+                return;
+            }
+        }
+        if (box.Items.Count > 0) box.SelectedIndex = 0;
+    }
+
+    private static string SelectedTag(System.Windows.Controls.ComboBox box, string fallback) =>
+        (box.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString() ?? fallback;
 
     private async void DownloadMissingButton_Click(object sender, RoutedEventArgs e)
     {

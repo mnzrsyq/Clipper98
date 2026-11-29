@@ -8,7 +8,7 @@ namespace Clipper98;
 /// <summary>Persistent, style-independent cache for selected video sections and their subtitle cues.</summary>
 public sealed class ClipRenderCache
 {
-    private const string CacheVersion = "v3";
+    private const string CacheVersion = "v5";
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private readonly string _root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Clipper98", "Cache");

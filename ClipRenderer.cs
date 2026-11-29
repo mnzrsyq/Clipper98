@@ -5,23 +5,22 @@ namespace Clipper98;
 /// <summary>Render either 9:16 or source aspect ratio, with optional framing, PNG frame, and captions.</summary>
 public sealed class ClipRenderer
 {
-    private const string Preset = "ultrafast";
-    private const int Crf = 20;
-
     public async Task RenderAsync(
         string source, string? assFile, string output, string workDir,
         string? cropExpression, bool preserveFullFrame, IReadOnlyList<SmartCropSegment>? fullFrameSegments,
         string? framePngPath, string? fontFilePath, bool preserveSourceAspectRatio,
         bool useFourByFiveContentFrame, IReadOnlyList<NarrationTrack> narrationTracks,
         TtsOptions ttsOptions, CancellationToken ct, string metadataTitle = "", string metadataDescription = "",
-        IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0)
+        IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0,
+        RenderPerformanceOptions? performance = null)
     {
+        var perf = performance ?? new RenderPerformanceOptions();
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
-        var renderThreads = Math.Max(1, Environment.ProcessorCount);
+        var renderThreads = perf.ResolveThreads();
         var hasFrame = !preserveSourceAspectRatio && !string.IsNullOrWhiteSpace(framePngPath);
         var hasSubtitles = !string.IsNullOrWhiteSpace(assFile);
         var hasNarration = narrationTracks.Count > 0;
-        var sourceHasAudio = hasNarration && (await MediaProbe.ProbeAsync(source, ct)).HasAudio;
+        var sourceHasAudio = (await MediaProbe.ProbeAsync(source, ct)).HasAudio;
         if (hasFrame && !File.Exists(framePngPath))
             throw new FileNotFoundException("File frame PNG yang dipilih tidak ditemukan.", framePngPath);
 
@@ -47,7 +46,7 @@ public sealed class ClipRenderer
         }
 
         var graph = new List<string>();
-        graph.Add("[0:v]fps=30[rate30]");
+        graph.Add("[0:v]setpts=PTS-STARTPTS,format=yuv420p[rate30]");
         var baseLabel = "base";
         if (preserveSourceAspectRatio)
         {
@@ -59,7 +58,7 @@ public sealed class ClipRenderer
                 ? "(in_w-out_w)/2"
                 : cropExpression;
             graph.Add("[rate30]split=3[bgsrc][cropin][fitin]");
-            graph.Add("[bgsrc]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[blurredbg]");
+            graph.Add("[bgsrc]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[blurredbg]");
             graph.Add($"[cropin]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350:x='{x}':y='(ih-oh)/2'[content45]");
             graph.Add("[blurredbg][content45]overlay=0:(H-h)/2[base]");
 
@@ -76,7 +75,7 @@ public sealed class ClipRenderer
         else if (preserveFullFrame)
         {
             graph.Add("[rate30]split=2[widebg][widefg]");
-            graph.Add("[widebg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[bg]");
+            graph.Add("[widebg]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[bg]");
             graph.Add("[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg]");
             graph.Add("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]");
         }
@@ -97,7 +96,7 @@ public sealed class ClipRenderer
                     $"between(t,{F(segment.Start)},{F(segment.End)})"));
                 graph.Add("[rate30]split=3[cropin][widebg][widefg]");
                 graph.Add($"[cropin]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0[cropbase]");
-                graph.Add("[widebg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=22:10[blurred]");
+                graph.Add("[widebg]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[blurred]");
                 graph.Add("[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fit]");
                 graph.Add($"[cropbase][blurred]overlay=0:0:enable='{enable}'[gapbg]");
                 graph.Add($"[gapbg][fit]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[base]");
@@ -108,7 +107,7 @@ public sealed class ClipRenderer
         if (hasFrame)
         {
             graph.Add("[1:v]scale=1080:1920,format=rgba[frame]");
-            graph.Add("[base][frame]overlay=0:0:eof_action=repeat[framed]");
+            graph.Add("[base][frame]overlay=0:0:eof_action=repeat:format=auto[framed]");
             captionInput = "framed";
         }
         graph.Add(hasSubtitles ? $"[{captionInput}]{subtitleFilter}[vout]" : $"[{captionInput}]null[vout]");
@@ -124,68 +123,48 @@ public sealed class ClipRenderer
                 var inputIndex = firstNarrationInput + i;
                 var label = $"voice{i}";
                 var delayMs = Math.Max(0, (long)Math.Round(narrationTracks[i].StartSeconds * 1000));
-                graph.Add($"[{inputIndex}:a]aresample=48000,asetrate=48000*{F(pitchFactor)},aresample=48000,atempo={F(tempoFactor)},volume={F(Math.Clamp(ttsOptions.VolumePercent, 0, 150) / 100d)},adelay={delayMs}|{delayMs}[{label}]");
+                graph.Add($"[{inputIndex}:a]aresample=48000,asetrate=48000*{F(pitchFactor)},aresample=48000,atempo={F(tempoFactor)},volume={F(Math.Clamp(ttsOptions.VolumePercent, 0, 150) / 100d)},adelay={delayMs}|{delayMs},aformat=sample_rates=48000:channel_layouts=stereo[{label}]");
                 voiceInputs.Add($"[{label}]");
             }
             graph.Add($"{string.Join(string.Empty, voiceInputs)}amix=inputs={voiceInputs.Count}:duration=longest:normalize=0[voice_mix]");
             if (sourceHasAudio)
             {
-                graph.Add($"[0:a]volume={F(Math.Clamp(ttsOptions.OriginalVolumePercent, 0, 150) / 100d)}[original_mix]");
+                graph.Add($"[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={F(Math.Clamp(ttsOptions.OriginalVolumePercent, 0, 150) / 100d)}[original_mix]");
                 graph.Add("[original_mix][voice_mix]amix=inputs=2:duration=first:normalize=0[aout]");
             }
             else graph.Add("[voice_mix]anull[aout]");
         }
+        else if (sourceHasAudio)
+        {
+            graph.Add("[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo[aout]");
+        }
 
         var filterGraph = string.Join(";", graph);
-        var args = new List<string>
+        var baseArgs = new List<string>
         {
-            "-y", "-threads", renderThreads.ToString(CultureInfo.InvariantCulture), "-i", source
+            "-y", "-hwaccel", "auto", "-threads", renderThreads.ToString(CultureInfo.InvariantCulture), "-i", source
         };
-        if (hasFrame) args.AddRange(["-loop", "1", "-i", framePngPath!]);
-        foreach (var track in narrationTracks) args.AddRange(["-i", track.FilePath]);
-        args.AddRange([
+        if (hasFrame) baseArgs.AddRange(["-loop", "1", "-i", framePngPath!]);
+        foreach (var track in narrationTracks) baseArgs.AddRange(["-i", track.FilePath]);
+        baseArgs.AddRange([
             "-filter_complex_threads", renderThreads.ToString(CultureInfo.InvariantCulture),
             "-filter_complex", filterGraph,
             "-map", "[vout]"
         ]);
-        if (hasNarration) args.AddRange(["-map", "[aout]"]);
-        else args.AddRange(["-map", "0:a?"]);
-        args.AddRange([
+        if (hasNarration || sourceHasAudio) baseArgs.AddRange(["-map", "[aout]"]);
+        baseArgs.AddRange([
             "-shortest", "-metadata", $"title={metadataTitle}", "-metadata", $"description={metadataDescription}",
-            "-metadata", $"comment={VideoMetadataCodec.EncodeComment(metadataTitle, metadataDescription, metadataDay, metadataSlot)}",
-            "-c:v", "libx264", "-preset", Preset, "-crf", Crf.ToString(CultureInfo.InvariantCulture),
-            "-threads", renderThreads.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", "30",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output
+            "-metadata", $"comment={VideoMetadataCodec.EncodeComment(metadataTitle, metadataDescription, metadataDay, metadataSlot)}"
         ]);
 
-        void ReportFfmpegProgress(string encoder, string line)
+        var tailArgs = new List<string>
         {
-            if (line.Contains("frame=", StringComparison.OrdinalIgnoreCase))
-            {
-                var summary = string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                progress?.Report(JobProgress.Stage($"Render {encoder} 30 fps: {summary}"));
-            }
-        }
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output
+        };
 
-        var amfArgs = args.ToList();
-        var codecIndex = amfArgs.IndexOf("libx264");
-        amfArgs[codecIndex] = "h264_amf";
-        amfArgs.RemoveRange(codecIndex + 1, 6);
-        amfArgs.InsertRange(codecIndex + 1, ["-quality", "speed", "-b:v", "8M"]);
-
-        progress?.Report(JobProgress.Stage("Mencoba render 30 fps dengan encoder GPU AMD..."));
-        var result = await ProcessRunner.RunAsync(ffmpeg, amfArgs, workDir,
-            line => ReportFfmpegProgress("GPU AMD", line), ct);
-        if (result.ExitCode != 0)
-        {
-            if (File.Exists(output)) File.Delete(output);
-            var reason = result.Tail(2);
-            progress?.Report(JobProgress.Stage(string.IsNullOrWhiteSpace(reason)
-                ? $"Encoder GPU AMD gagal; beralih ke CPU ({renderThreads} threads)..."
-                : $"Encoder GPU AMD gagal ({reason}); beralih ke CPU ({renderThreads} threads)..."));
-            result = await ProcessRunner.RunAsync(ffmpeg, args, workDir,
-                line => ReportFfmpegProgress($"CPU {renderThreads} threads", line), ct);
-        }
+        var result = await FfmpegEncoderHelper.RunWithFallbackAsync(
+            ffmpeg, baseArgs, tailArgs, output, workDir, perf, progress, ct);
         if (result.ExitCode != 0) throw new InvalidOperationException("Render video gagal. " + result.Tail());
     }
 
@@ -193,4 +172,96 @@ public sealed class ClipRenderer
         path.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
 
     private static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}
+
+internal static class FfmpegEncoderHelper
+{
+    private static string? _cachedAutoGpu;
+
+    public static async Task<ProcessResult> RunWithFallbackAsync(
+        string ffmpeg,
+        IReadOnlyList<string> baseArgs,
+        IReadOnlyList<string> tailArgs,
+        string outputPath,
+        string workDir,
+        RenderPerformanceOptions perf,
+        IProgress<JobProgress>? progress,
+        CancellationToken ct)
+    {
+        var threads = perf.ResolveThreads().ToString(CultureInfo.InvariantCulture);
+        var cpuPreset = string.IsNullOrWhiteSpace(perf.CpuPreset) ? "ultrafast" : perf.CpuPreset.Trim().ToLowerInvariant();
+        var priority = perf.ResolveProcessPriority();
+        var candidates = BuildCandidates(perf.EncoderMode, cpuPreset, threads);
+
+        ProcessResult lastResult = default;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var (key, label, codecArgs) = candidates[i];
+            if (i > 0 && File.Exists(outputPath)) File.Delete(outputPath);
+
+            var args = new List<string>(baseArgs.Count + codecArgs.Length + tailArgs.Count);
+            args.AddRange(baseArgs);
+            args.AddRange(codecArgs);
+            args.AddRange(tailArgs);
+
+            progress?.Report(JobProgress.Stage($"Render dengan {label}..."));
+            lastResult = await ProcessRunner.RunAsync(ffmpeg, args, workDir, line =>
+            {
+                if (progress is not null && line.Contains("frame=", StringComparison.OrdinalIgnoreCase))
+                {
+                    var summary = string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    progress.Report(JobProgress.Stage($"Render {label}: {summary}"));
+                }
+            }, ct, priority: priority);
+
+            if (lastResult.ExitCode == 0 && File.Exists(outputPath))
+            {
+                if (string.Equals(perf.EncoderMode, "auto", StringComparison.OrdinalIgnoreCase) && key != "cpu")
+                    _cachedAutoGpu = key;
+                return lastResult;
+            }
+
+            if (i + 1 < candidates.Count)
+            {
+                var reason = lastResult.Tail(2);
+                progress?.Report(JobProgress.Stage(string.IsNullOrWhiteSpace(reason)
+                    ? $"{label} gagal; mencoba encoder berikutnya..."
+                    : $"{label} gagal ({reason}); mencoba encoder berikutnya..."));
+            }
+        }
+
+        if (string.Equals(perf.EncoderMode, "auto", StringComparison.OrdinalIgnoreCase))
+            _cachedAutoGpu = "none";
+
+        return lastResult;
+    }
+
+    private static List<(string Key, string Label, string[] CodecArgs)> BuildCandidates(
+        string? encoderMode, string cpuPreset, string threads)
+    {
+        var mode = (encoderMode ?? "auto").Trim().ToLowerInvariant();
+        var cpu = ("cpu", $"CPU ({threads} threads, {cpuPreset})", new[]
+        {
+            "-c:v", "libx264", "-preset", cpuPreset, "-crf", "20", "-threads", threads
+        });
+        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "speed", "-b:v", "8M" });
+        var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[] { "-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "8M" });
+        var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[] { "-c:v", "h264_qsv", "-preset", "veryfast", "-b:v", "8M" });
+
+        return mode switch
+        {
+            "cpu" => [cpu],
+            "amf" => [amf, cpu],
+            "nvenc" => [nvenc, cpu],
+            "qsv" => [qsv, cpu],
+            _ => _cachedAutoGpu switch
+            {
+                "amf" => [amf, cpu],
+                "nvenc" => [nvenc, cpu],
+                "qsv" => [qsv, cpu],
+                "none" => [cpu],
+                _ => [amf, nvenc, qsv, cpu]
+            }
+        };
+    }
 }

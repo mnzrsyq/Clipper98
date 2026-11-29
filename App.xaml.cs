@@ -50,7 +50,7 @@ public partial class App : System.Windows.Application
                     ThumbnailHook = request.ThumbnailHook ?? request.Clip.ThumbnailHook ?? request.Clip.Hook,
                     ThumbnailFontName = !string.IsNullOrWhiteSpace(thumbnailStyle.FontName) ? thumbnailStyle.FontName : (!string.IsNullOrWhiteSpace(request.ThumbnailFont) ? request.ThumbnailFont : (!string.IsNullOrWhiteSpace(request.Clip.ThumbnailFont) ? request.Clip.ThumbnailFont : "Anton")),
                     EnableOpeningMotion = request.EnableOpeningMotion,
-                    OpeningMotionDurationSeconds = request.OpeningMotionDurationSeconds > 0 ? request.OpeningMotionDurationSeconds : (request.Clip.OpeningMotionDurationSeconds ?? 2.0),
+                    OpeningMotionDurationSeconds = request.OpeningMotionDurationSeconds > 0 ? request.OpeningMotionDurationSeconds : (request.Clip.OpeningMotionDurationSeconds ?? 3.0),
                     Hook = request.Clip.Hook,
                     Reason = request.Clip.Reason,
                     Caption = request.Clip.Caption,
@@ -74,7 +74,8 @@ public partial class App : System.Windows.Application
                 progress,
                 CancellationToken.None,
                 request.YouTubeTitle,
-                request.YouTubeDescription);
+                request.YouTubeDescription,
+                request.Performance);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }

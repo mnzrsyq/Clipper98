@@ -71,7 +71,7 @@ public static class CaptionWriter
         var fontName = style.FontName.Replace(",", " ").Trim();
         var spacing = style.LetterSpacing.ToString("0.##", CultureInfo.InvariantCulture);
         writer.WriteLine($"Style: Default,{fontName},{style.FontSize},{AssColor(style.TextColor)},&H00000000,&H00000000,&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,1,{style.Outline},0,5,80,80,0,1");
-        writer.WriteLine($"Style: HighlightBox,{fontName},{style.FontSize},&HFFFFFFFF,&H00000000,{AssColor(style.HighlightColor)},&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,3,1.5,0,5,80,80,0,1");
+        writer.WriteLine($"Style: HighlightBox,{fontName},{style.FontSize},&HFFFFFFFF,&H00000000,{AssColor(style.HighlightColor)},&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,3,10,0,5,80,80,0,1");
         writer.WriteLine("[Events]");
         writer.WriteLine("Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text");
         var maxCharsPerLine = CaptionLayout.CharactersPerLine(style.FontSize, style.LetterSpacing);
@@ -126,9 +126,10 @@ public static class CaptionWriter
                 var start = wordStarts[word];
                 var end = VisibleEnd(word, nextWordStarts[word], start);
                 if (style.HighlightEnabled && style.HighlightMode.Equals("box", StringComparison.OrdinalIgnoreCase))
-                    WriteHighlightBox(writer, [word], word, positionY, start, end, style);
+                    WriteHighlightBox(writer, [word], word, positionY, start, end, style, isPhraseContinuation: false);
                 var text = FormatLine([word], style.HighlightEnabled ? word : null, style);
-                writer.WriteLine($"Dialogue: 1,{AssTime(start)},{AssTime(end)},Default,,0,0,0,,{{\\pos(540,{positionY})}}{text}");
+                var anim = AnimationTags(style, positionY);
+                writer.WriteLine($"Dialogue: 1,{AssTime(start)},{AssTime(end)},Default,,0,0,0,,{{{anim}}}{text}");
             }
             return;
         }
@@ -145,7 +146,8 @@ public static class CaptionWriter
                     var line = lines[lineIndex];
                     var text = FormatLine(line, null, style);
                     var rowY = CaptionLayout.LinePositionY(positionY, lineIndex, lines.Count, style.FontSize, style.LineSpacing);
-                    writer.WriteLine($"Dialogue: 1,{AssTime(wordStarts[groupWords[0]])},{AssTime(groupEnd)},Default,,0,0,0,,{{\\pos(540,{rowY})}}{text}");
+                    var anim = AnimationTags(style, rowY);
+                    writer.WriteLine($"Dialogue: 1,{AssTime(wordStarts[groupWords[0]])},{AssTime(groupEnd)},Default,,0,0,0,,{{{anim}}}{text}");
                 }
                 continue;
             }
@@ -161,52 +163,48 @@ public static class CaptionWriter
                     var rowY = CaptionLayout.LinePositionY(positionY, lineIndex, lines.Count, style.FontSize, style.LineSpacing);
                     if (style.HighlightMode.Equals("box", StringComparison.OrdinalIgnoreCase)
                         && line.Any(lineWord => ReferenceEquals(lineWord, word)))
-                        WriteHighlightBox(writer, line, word, rowY, start, end, style);
+                        WriteHighlightBox(writer, line, word, rowY, start, end, style, isPhraseContinuation: wordIndex > 0);
                     var text = FormatLine(line, word, style);
-                    writer.WriteLine($"Dialogue: 1,{AssTime(start)},{AssTime(end)},Default,,0,0,0,,{{\\pos(540,{rowY})}}{text}");
+                    var anim = AnimationTags(style, rowY, isPhraseContinuation: wordIndex > 0);
+                    writer.WriteLine($"Dialogue: 1,{AssTime(start)},{AssTime(end)},Default,,0,0,0,,{{{anim}}}{text}");
                 }
             }
         }
     }
 
+    private static string AnimationTags(CaptionStyle style, int centerY, bool isPhraseContinuation = false)
+    {
+        var preset = (style.AnimationPreset ?? "karaoke").Trim().ToLowerInvariant();
+        if (isPhraseContinuation && preset is "pop" or "slide")
+            return $@"\pos(540,{centerY})";
+
+        return preset switch
+        {
+            "classic" => $@"\pos(540,{centerY})\fad(60,40)",
+            "pop" => $@"\pos(540,{centerY})\fscx78\fscy78\t(0,85,\fscx110\fscy110)\t(85,155,\fscx100\fscy100)",
+            "slide" => $@"\move(540,{centerY + 26},540,{centerY},0,140)\fad(100,40)",
+            "karaoke-box" => $@"\pos(540,{centerY})\fscx95\fscy95\t(0,65,\fscx103\fscy103)\t(65,120,\fscx100\fscy100)",
+            _ => $@"\pos(540,{centerY})\fscx92\fscy92\t(0,70,\fscx104\fscy104)\t(70,130,\fscx100\fscy100)" // karaoke-color / karaoke
+        };
+    }
+
     private sealed record CaptionBlock(List<List<SubtitleWord>> Lines, List<SubtitleWord> Words);
 
     private static void WriteHighlightBox(StreamWriter writer, IReadOnlyList<SubtitleWord> line,
-        SubtitleWord activeWord, int centerY, double start, double end, CaptionStyle style)
+        SubtitleWord activeWord, int centerY, double start, double end, CaptionStyle style, bool isPhraseContinuation)
     {
-        var textWidths = line.Select(word => MeasureCaptionWord(word.Text, style)).ToList();
-        var wordIndex = -1;
+        var boxLine = new StringBuilder();
         for (var i = 0; i < line.Count; i++)
-            if (ReferenceEquals(line[i], activeWord)) { wordIndex = i; break; }
-        if (wordIndex < 0) return;
-
-        var spaceWidth = MeasureCaptionText(" ", style) + style.LetterSpacing;
-        var lineWidth = textWidths.Sum() + Math.Max(0, line.Count - 1) * spaceWidth;
-        var left = 540 - lineWidth / 2
-            + textWidths.Take(wordIndex).Sum()
-            + wordIndex * spaceWidth;
-        var centerX = left + textWidths[wordIndex] / 2;
-        var x = centerX.ToString("0.##", CultureInfo.InvariantCulture);
-        writer.WriteLine($"Dialogue: 0,{AssTime(start)},{AssTime(end)},HighlightBox,,0,0,0,,{{\\pos({x},{centerY})\\1a&HFF&}}{AssEscape(activeWord.Text)}");
-    }
-
-    private static double MeasureCaptionWord(string text, CaptionStyle style) =>
-        MeasureCaptionText(text, style) + Math.Max(0, text.Length - 1) * style.LetterSpacing;
-
-    private static double MeasureCaptionText(string text, CaptionStyle style)
-    {
-        var familyName = string.IsNullOrWhiteSpace(style.FontName) ? "Segoe UI" : style.FontName;
-        var family = SubtitleFonts.ResolvePreviewFamily(new SubtitleFontOption
         {
-            FamilyName = familyName,
-            FilePath = style.FontFilePath
-        });
-        var typeface = new Typeface(family,
-            style.FontItalic ? System.Windows.FontStyles.Italic : System.Windows.FontStyles.Normal,
-            style.FontBold ? System.Windows.FontWeights.Bold : System.Windows.FontWeights.Normal,
-            System.Windows.FontStretches.Normal);
-        return new FormattedText(text, CultureInfo.InvariantCulture, WpfFlowDirection.LeftToRight,
-            typeface, style.FontSize, WpfBrushes.White, 1.0).WidthIncludingTrailingWhitespace;
+            if (i > 0) boxLine.Append(@"{\alpha&HFF&} ");
+            var escaped = AssEscape(line[i].Text);
+            if (ReferenceEquals(line[i], activeWord))
+                boxLine.Append(@"{\alpha&H00&\1a&HFF&\3a&H00&}").Append(escaped);
+            else
+                boxLine.Append(@"{\alpha&HFF&}").Append(escaped);
+        }
+        var anim = AnimationTags(style, centerY, isPhraseContinuation);
+        writer.WriteLine($"Dialogue: 0,{AssTime(start)},{AssTime(end)},HighlightBox,,0,0,0,,{{{anim}}}{boxLine}");
     }
 
     private static string FormatLine(IReadOnlyList<SubtitleWord> line, SubtitleWord? highlightedWord, CaptionStyle style)

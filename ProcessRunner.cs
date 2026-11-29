@@ -27,13 +27,16 @@ public readonly record struct ProcessResult(int ExitCode, string Output, string 
 
 public static class ProcessRunner
 {
+    public static ProcessPriorityClass DefaultPriority { get; set; } = ProcessPriorityClass.AboveNormal;
+
     public static async Task<ProcessResult> RunAsync(
         string fileName,
         IEnumerable<string> arguments,
         string? workingDirectory = null,
         Action<string>? onLine = null,
         CancellationToken cancellationToken = default,
-        IEnumerable<string>? additionalPath = null)
+        IEnumerable<string>? additionalPath = null,
+        ProcessPriorityClass? priority = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -61,6 +64,16 @@ public static class ProcessRunner
 
         using var process = new Process { StartInfo = info };
         process.Start();
+        try
+        {
+            var targetPriority = priority ?? DefaultPriority;
+            if (targetPriority != ProcessPriorityClass.Normal)
+                process.PriorityClass = targetPriority;
+        }
+        catch
+        {
+            // abaikan jika proses sudah selesai atau OS menolak perubahan prioritas
+        }
         using var cancelRegistration = cancellationToken.Register(() => TryKill(process));
 
         var stdout = ReadLinesAsync(process.StandardOutput, onLine);

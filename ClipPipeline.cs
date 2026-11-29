@@ -17,8 +17,10 @@ public sealed class ClipPipeline
         string outputFolder, string language, string subtitleSource, string framePngPath,
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
-        string metadataTitle = "", string metadataDescription = "")
+        string metadataTitle = "", string metadataDescription = "", RenderPerformanceOptions? performance = null)
     {
+        var perf = performance ?? new RenderPerformanceOptions();
+        ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
         Directory.CreateDirectory(outputFolder);
         var job = Path.Combine(_workRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(job);
@@ -205,14 +207,14 @@ public sealed class ClipPipeline
             ? clip.ThumbnailHook
             : (!string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : "KLIP TERBAIK");
 
-        var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 2.0;
+        var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0;
 
         try
         {
             progress.Report(JobProgress.Stage("Membuat cover thumbnail 9:16 dari hero frame video..."));
             await ThumbnailComposer.GenerateStaticThumbnailAsync(
                 source, relativeHero, hookText, thumbnailPath, job, cropExpression,
-                clip.PreserveFullFrame, thumbnailStyle, ct);
+                clip.PreserveFullFrame, thumbnailStyle, ct, fullFrameSegments);
             progress.Report(JobProgress.Stage("Cover thumbnail selesai. Memulai render video utama..."));
 
             if (clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
@@ -221,16 +223,16 @@ public sealed class ClipPipeline
                 var openingMp4 = Path.Combine(job, "opening_motion.mp4");
                 await ThumbnailComposer.RenderOpeningMotionCompositeAsync(
                     source, relativeHero, hookText, openingMp4, job, cropExpression,
-                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct);
+                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct, fullFrameSegments, perf);
 
                 var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
                 await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
                     useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, metadataTitle, metadataDescription, progress,
-                    clip.PublishDay, clip.PublishSlot);
+                    clip.PublishDay, clip.PublishSlot, perf);
 
                 progress.Report(JobProgress.Stage("Menyatukan Opening Motion Composite ke awal video klip..."));
-                await ThumbnailComposer.PrependOpeningToVideoAsync(openingMp4, mainRenderedMp4, output, job, ct);
+                await ThumbnailComposer.PrependOpeningToVideoAsync(openingMp4, mainRenderedMp4, output, job, ct, perf);
                 await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
             }
             else
@@ -238,7 +240,7 @@ public sealed class ClipPipeline
                 await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
                     useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, metadataTitle, metadataDescription, progress,
-                    clip.PublishDay, clip.PublishSlot);
+                    clip.PublishDay, clip.PublishSlot, perf);
             }
 
             progress.Report(JobProgress.Stage("Cover thumbnail 9:16 siap: " + Path.GetFileName(thumbnailPath)));
@@ -385,7 +387,7 @@ public sealed class ClipPipeline
         var joined = Path.Combine(job, "video-ringkas-source.mp4");
         progress.Report(JobProgress.Stage($"Joining {segments.Count} segments in source order without changing playback speed..."));
         var result = await ProcessRunner.RunAsync(ProcessRunner.RequireTool("ffmpeg"),
-            ["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", joined],
+            ["-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", joined],
             job, line =>
             {
                 if (!string.IsNullOrWhiteSpace(line)) progress.Report(JobProgress.Stage(line.Trim()));
