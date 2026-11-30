@@ -1,4 +1,4 @@
-<Window x:Class="Clipper98.MainWindow"
+﻿<Window x:Class="Clipper98.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Clipper98"
@@ -18,11 +18,15 @@
       <Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <ToggleButton x:Name="EditorModeButton" Style="{StaticResource ModeIconButtonStyle}" IsChecked="True" Click="WorkspaceMode_Click"
-                        ToolTip="Editor" AutomationProperties.Name="Editor">
+                        ToolTip="Video Editor / Clipper" AutomationProperties.Name="Video Editor">
             <Image Source="{StaticResource ClapperboardIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
           </ToggleButton>
+          <ToggleButton x:Name="ThumbnailGeneratorModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
+                        ToolTip="Thumbnail Generator" AutomationProperties.Name="Thumbnail Generator">
+            <Image Source="{StaticResource PolaroidIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
+          </ToggleButton>
           <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
-                        ToolTip="YouTube" AutomationProperties.Name="YouTube">
+                        ToolTip="YouTube Uploader / Publisher" AutomationProperties.Name="YouTube Uploader">
             <Image Source="{StaticResource YouTubeIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
           </ToggleButton>
         </StackPanel>
@@ -232,30 +236,48 @@
               <ComboBoxItem Content="English" Tag="en" />
             </ComboBox>
             <Separator Margin="0,12,0,8" />
-            <TextBlock Text="PRESET" FontWeight="Bold" Margin="0,0,0,3" />
-            <ComboBox x:Name="CustomSubtitlePresetBox" SelectionChanged="CustomSubtitlePresetBox_SelectionChanged" ToolTip="Saved custom subtitle presets." />
+            <TextBlock Text="GENERAL PRESET (SUBTITLE + HOOK)" FontWeight="Bold" Margin="0,0,0,3" />
+            <ComboBox x:Name="CustomSubtitlePresetBox" SelectionChanged="CustomSubtitlePresetBox_SelectionChanged" ToolTip="Built-in &amp; saved general presets (Subtitle + Opening Hook)." />
             <DockPanel LastChildFill="True" Margin="0,5,0,9">
               <Button x:Name="DeleteSubtitlePresetButton" DockPanel.Dock="Right" Content="DELETE" Padding="6,2" Margin="5,0,0,0" IsEnabled="False" Click="DeleteSubtitlePresetButton_Click" />
               <Button x:Name="SaveSubtitlePresetButton" DockPanel.Dock="Right" Content="SAVE" Padding="6,2" Margin="5,0,0,0" Click="SaveSubtitlePresetButton_Click" />
-              <TextBox x:Name="SubtitlePresetNameBox" ToolTip="Custom subtitle preset name." />
+              <TextBox x:Name="SubtitlePresetNameBox" ToolTip="General preset name." />
             </DockPanel>
-            <TextBlock Text="STYLE" FontWeight="Bold" Margin="0,0,0,3" />
-            <ComboBox x:Name="SubtitlePresetBox" SelectionChanged="SubtitlePresetBox_SelectionChanged" SelectedIndex="1" ToolTip="CapCut-style subtitle style (controls animation &amp; highlight mode).">
-              <ComboBoxItem Content="CapCut Pop (Scale Bounce)" Tag="pop" />
-              <ComboBoxItem Content="Karaoke Box (Word Pill)" Tag="karaoke-box" />
-              <ComboBoxItem Content="Karaoke Color (Word Highlight)" Tag="karaoke-color" />
-              <ComboBoxItem Content="Clean Classic (Fade)" Tag="classic" />
+            <TextBlock Text="SUBTITLE ANIMATION" FontWeight="Bold" Margin="0,0,0,3" />
+            <ComboBox x:Name="SubtitlePresetBox" SelectionChanged="SubtitlePresetBox_SelectionChanged" SelectedIndex="0" ToolTip="Subtitle animation behavior (independent from Font &amp; Style).">
+              <ComboBoxItem Content="Word-by-Word Pop Bounce" Tag="pop" />
+              <ComboBoxItem Content="Active Box Slide" Tag="box-slide" />
+              <ComboBoxItem Content="Smooth Fade + Slide Up" Tag="fade-slide" />
+              <ComboBoxItem Content="Slam / Zoom-Out" Tag="slam" />
+              <ComboBoxItem Content="Whip Slide-In" Tag="whip" />
+              <ComboBoxItem Content="Karaoke Color" Tag="karaoke-color" />
+              <ComboBoxItem Content="Static" Tag="static" />
             </ComboBox>
-            <TextBlock Text="FONT" FontWeight="Bold" Margin="0,9,0,3" />
+            <TextBlock Text="FONT TYPE" FontWeight="Bold" Margin="0,9,0,3" />
             <DockPanel LastChildFill="True">
               <Button x:Name="ImportFontButton" DockPanel.Dock="Right" Content="IMPORT FONT" Margin="6,0,0,0" Padding="6,2" Click="ImportFontButton_Click" ToolTip="Copy a .ttf or .otf file to this Windows account's Clipper 98 fonts folder." />
               <ComboBox x:Name="FontBox" DisplayMemberPath="DisplayName" IsTextSearchEnabled="True" SelectionChanged="FontBox_SelectionChanged" />
+            </DockPanel>
+            <DockPanel Margin="0,6,0,0">
+              <ComboBox x:Name="SubtitleTextCaseBox" Width="130" SelectedIndex="0" SelectionChanged="StyleControl_Changed" ToolTip="Subtitle letter case.">
+                <ComboBoxItem Content="Sentence case" Tag="sentence" />
+                <ComboBoxItem Content="ALL CAPS" Tag="uppercase" />
+                <ComboBoxItem Content="lowercase" Tag="lowercase" />
+                <ComboBoxItem Content="Title Case" Tag="title" />
+              </ComboBox>
+              <CheckBox x:Name="SubtitleItalicCheckBox" Content="Italic" VerticalAlignment="Center" Margin="10,0,0,0" Checked="StyleControl_Changed" Unchecked="StyleControl_Changed" />
             </DockPanel>
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="SIZE" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="FontSizeLabel" Text="100 px" HorizontalAlignment="Right" />
             </DockPanel>
             <Slider x:Name="FontSizeSlider" Minimum="64" Maximum="120" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <TextBlock Text="HIGHLIGHT MODE" FontWeight="Bold" Margin="0,7,0,3" />
+            <ComboBox x:Name="SubtitleHighlightModeBox" SelectedIndex="0" SelectionChanged="StyleControl_Changed" ToolTip="How the active word is highlighted.">
+              <ComboBoxItem Content="Active Word Color" Tag="color" />
+              <ComboBoxItem Content="Active Word Box / Pill" Tag="box" />
+              <ComboBoxItem Content="None (Clean)" Tag="none" />
+            </ComboBox>
             <TextBlock Text="TEXT COLOR" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="TextColorBox" SelectionChanged="ColorChoice_Changed" SelectedIndex="0">
               <ComboBoxItem Content="White" Tag="White" /><ComboBoxItem Content="Yellow" Tag="Yellow" /><ComboBoxItem Content="Pink" Tag="Pink" /><ComboBoxItem Content="Red" Tag="Red" /><ComboBoxItem Content="Custom HEX" Tag="custom" />
@@ -266,11 +288,16 @@
               <ComboBoxItem Content="White" Tag="White" /><ComboBoxItem Content="Yellow" Tag="Yellow" /><ComboBoxItem Content="Pink" Tag="Pink" /><ComboBoxItem Content="Red" Tag="Red" /><ComboBoxItem Content="Custom HEX" Tag="custom" />
             </ComboBox>
             <TextBox x:Name="HighlightColorHexBox" Text="#FFD329" Margin="0,3,0,0" ToolTip="Enter a highlight color in #RRGGBB format." TextChanged="ColorHex_TextChanged" />
-            <DockPanel Margin="0,9,0,0">
-              <TextBlock Text="VERTICAL POSITION" FontWeight="Bold" VerticalAlignment="Center" />
-              <TextBlock x:Name="PositionYLabel" Text="1420 / 1920 px" HorizontalAlignment="Right" />
+            <DockPanel Margin="0,7,0,0">
+              <TextBlock Text="OUTLINE" FontWeight="Bold" VerticalAlignment="Center" />
+              <CheckBox x:Name="SubtitleGlowCheckBox" Content="Soft Glow" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="StyleControl_Changed" Unchecked="StyleControl_Changed" />
             </DockPanel>
-            <Slider x:Name="PositionYSlider" Minimum="300" Maximum="1780" Value="1420" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <Slider x:Name="SubtitleOutlineSlider" Minimum="0" Maximum="10" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <DockPanel Margin="0,9,0,0">
+              <TextBlock Text="VERTICAL POSITION (SAFE ZONE)" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBlock x:Name="PositionYLabel" Text="1400 / 1920 px" HorizontalAlignment="Right" />
+            </DockPanel>
+            <Slider x:Name="PositionYSlider" Minimum="300" Maximum="1560" Value="1400" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
             </StackPanel>
 
             <Separator Margin="0,11,0,8" />
@@ -301,10 +328,13 @@
                   <StackPanel x:Name="ThumbnailStylePanel" Margin="4,5,2,2">
                     <TextBlock Text="OPENING ANIMATION PRESET" FontWeight="Bold" Margin="0,0,0,2" />
                     <ComboBox x:Name="OpeningAnimationPresetBox" SelectedIndex="0" SelectionChanged="ThumbnailStyle_Changed" ToolTip="Preset animasi Opening Video Motion Composite.">
-                      <ComboBoxItem Content="Pop Bounce (Ease Out)" Tag="pop" />
+                      <ComboBoxItem Content="Spring / Pop Bounce" Tag="pop" />
+                      <ComboBoxItem Content="Slam / Zoom-Out" Tag="slam" />
+                      <ComboBoxItem Content="Highlighter Wipe" Tag="wipe" />
+                      <ComboBoxItem Content="Whip Slide-In" Tag="whip" />
                       <ComboBoxItem Content="Slide Up + Fade" Tag="slide" />
-                      <ComboBoxItem Content="Zoom Punch" Tag="zoom" />
                       <ComboBoxItem Content="Clean Fade" Tag="fade" />
+                      <ComboBoxItem Content="Static" Tag="static" />
                     </ComboBox>
                     <DockPanel Margin="0,7,0,2">
                       <TextBlock Text="FONT SIZE" FontWeight="Bold" VerticalAlignment="Center" />
@@ -316,6 +346,13 @@
                     <TextBlock Text="SECOND LINE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,5,0,2" />
                     <TextBox x:Name="ThumbnailSecondLineColorBox" Text="#FFF000" TextChanged="ThumbnailStyle_Changed" />
                     <CheckBox x:Name="ThumbnailBadgeCheckBox" Content="Show first-line badge" IsChecked="True" Margin="0,7,0,2" Checked="ThumbnailStyle_Changed" Unchecked="ThumbnailStyle_Changed" />
+                    <TextBlock Text="BADGE SHAPE" FontWeight="Bold" Margin="0,4,0,2" />
+                    <ComboBox x:Name="ThumbnailBadgeShapeBox" SelectedIndex="0" SelectionChanged="ThumbnailStyle_Changed">
+                      <ComboBoxItem Content="Rounded" Tag="rounded" />
+                      <ComboBoxItem Content="Pill" Tag="pill" />
+                      <ComboBoxItem Content="Highlighter Strip" Tag="rectangle" />
+                      <ComboBoxItem Content="Telemetry HUD" Tag="telemetry" />
+                    </ComboBox>
                     <TextBlock Text="BADGE COLOR  (#RRGGBB)" FontWeight="Bold" Margin="0,4,0,2" />
                     <TextBox x:Name="ThumbnailBadgeColorBox" Text="#D9232E" TextChanged="ThumbnailStyle_Changed" />
                     <DockPanel Margin="0,7,0,2">
@@ -364,6 +401,106 @@
             </Expander>
           </StackPanel>
         </ScrollViewer>
+      </GroupBox>
+
+      <GroupBox x:Name="ThumbnailGeneratorWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="THUMBNAIL GENERATOR (GOOGLE FLOW)" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">
+        <Grid Margin="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="10" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="340" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+
+          <DockPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" LastChildFill="True">
+            <Button x:Name="FlowImportManifestButton" DockPanel.Dock="Left" Content="IMPORT MANIFEST (.py)" Padding="10,5" FontWeight="Bold" Click="FlowImportManifestButton_Click" />
+            <Button x:Name="FlowOpenBrowserButton" DockPanel.Dock="Right" Content="OPEN GOOGLE FLOW" Padding="10,5" Margin="8,0,0,0" Click="FlowOpenBrowserButton_Click" />
+            <Button x:Name="FlowGenerateAllButton" DockPanel.Dock="Right" Content="GENERATE ALL" Padding="12,5" FontWeight="Bold" Margin="8,0,0,0" Click="FlowCatchLatestButton_Click" />
+            <TextBox x:Name="FlowManifestPathBox" IsReadOnly="True" Margin="8,0,0,0" VerticalContentAlignment="Center" ToolTip="Loaded CLIPPER_JOB .py manifest (auto-synced from Tab 1 after Create Video)." />
+          </DockPanel>
+
+          <GroupBox Grid.Row="2" Grid.Column="0" Header="SELECTED CLIPS (FROM MANIFEST)">
+            <ListBox x:Name="FlowClipsList" SelectionChanged="FlowClipsList_SelectionChanged" BorderThickness="0" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="4,4">
+                    <TextBlock Text="{Binding Title}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Status}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </GroupBox>
+
+          <Grid Grid.Row="2" Grid.Column="2">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Row="0" Grid.Column="0" Header="HERO FRAME (WILL BE OVERWRITTEN)">
+              <Grid Margin="6">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="*" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="#101014">
+                  <Image x:Name="FlowHeroPreviewImage" Stretch="Uniform" />
+                </Border>
+                <DockPanel Grid.Row="1" LastChildFill="True" Margin="0,6,0,0">
+                  <Button x:Name="FlowBrowseHeroButton" DockPanel.Dock="Right" Content="BROWSE..." Padding="8,3" Margin="6,0,0,0" Click="FlowBrowseHeroButton_Click" />
+                  <TextBox x:Name="FlowHeroPathBox" IsReadOnly="True" ToolTip="Mapped hero frame .jpg path (same base name as .mp4)." />
+                </DockPanel>
+              </Grid>
+            </GroupBox>
+
+            <GroupBox Grid.Row="0" Grid.Column="2" Header="GENERATED THUMBNAIL PREVIEW">
+              <Grid Margin="6">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="*" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="#101014">
+                  <Image x:Name="FlowResultPreviewImage" Stretch="Uniform" />
+                </Border>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                  <TextBlock x:Name="FlowResultPathText" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource MutedTextBrush}" />
+                  <Button x:Name="FlowOpenOutputButton" Content="OPEN OUTPUT FOLDER" Padding="10,4" IsEnabled="False" Click="FlowOpenOutputButton_Click" />
+                </StackPanel>
+              </Grid>
+            </GroupBox>
+
+            <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,8,0,0">
+              <DockPanel Margin="0,0,0,4">
+                <TextBlock Text="GOOGLE FLOW PROMPT (9:16)" FontWeight="Bold" VerticalAlignment="Center" />
+                <CheckBox x:Name="FlowUseHeroFrameCheckBox" Content="Use Hero Frame" HorizontalAlignment="Right" VerticalAlignment="Center" IsChecked="{Binding UseHeroFrame, UpdateSourceTrigger=PropertyChanged}" />
+              </DockPanel>
+              <TextBox x:Name="FlowPromptBox" Height="76" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" TextChanged="FlowPromptBox_TextChanged" />
+              <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ToggleButton Grid.Column="0" x:Name="FlowAutoCatchToggle" Content="AUTO-CATCH DOWNLOADS: OFF" Padding="10,4" IsChecked="False" Checked="FlowAutoCatchToggle_Changed" Unchecked="FlowAutoCatchToggle_Changed" />
+                <CheckBox Grid.Column="1" x:Name="FlowAutoNextCheckBox" Content="Auto-next &amp; copy prompt" IsChecked="True" Margin="10,0,10,0" VerticalAlignment="Center" />
+                <Button Grid.Column="2" x:Name="FlowCopyPictureButton" Content="COPY PICTURE" Padding="12,5" MinWidth="118" Margin="0,0,6,0" FontWeight="Bold" Click="FlowCopyPictureButton_Click" />
+                <Button Grid.Column="3" x:Name="FlowGenerateButton" Content="COPY PROMPT" Padding="12,5" MinWidth="118" FontWeight="Bold" Click="FlowCopyPromptButton_Click" />
+              </Grid>
+              <TextBlock x:Name="FlowStatusText" Text="Import a .py manifest or finish Create Video in Tab 1 to auto-sync clips." Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+        </Grid>
       </GroupBox>
 
       <GroupBox x:Name="YouTubeWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="YOUTUBE PUBLISHING" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">

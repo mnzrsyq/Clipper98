@@ -70,13 +70,13 @@ public static class CaptionWriter
         writer.WriteLine("Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding");
         var fontName = style.FontName.Replace(",", " ").Trim();
         var spacing = style.LetterSpacing.ToString("0.##", CultureInfo.InvariantCulture);
-        writer.WriteLine($"Style: Default,{fontName},{style.FontSize},{AssColor(style.TextColor)},&H00000000,&H00000000,&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,1,{style.Outline},0,5,80,80,0,1");
-        writer.WriteLine($"Style: HighlightBox,{fontName},{style.FontSize},&HFFFFFFFF,&H00000000,{AssColor(style.HighlightColor)},&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,3,10,0,5,80,80,0,1");
+        writer.WriteLine($"Style: Default,{fontName},{style.FontSize},{AssColor(style.TextColor)},&H00000000,&H00000000,&H80000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,1,{style.Outline},{(style.ShadowEnabled ? 3 : 0)},5,80,140,0,1");
+        writer.WriteLine($"Style: HighlightBox,{fontName},{style.FontSize},&HFFFFFFFF,&H00000000,{AssColor(style.HighlightColor)},&H00000000,{(style.FontBold ? -1 : 0)},{(style.FontItalic ? -1 : 0)},0,0,100,100,{spacing},0,3,10,0,5,80,140,0,1");
         writer.WriteLine("[Events]");
         writer.WriteLine("Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text");
         var maxCharsPerLine = CaptionLayout.CharactersPerLine(style.FontSize, style.LetterSpacing);
         var maxLines = Math.Clamp(style.MaxLines, 1, 4);
-        var positionY = Math.Clamp(style.PositionY, 160, 1840);
+        var positionY = Math.Clamp(style.PositionY, 220, 1560);
         var cueWords = cues.OrderBy(cue => cue.Start)
             .Select(cue => cue.Words.Count > 0
                 ? cue.Words.OrderBy(word => word.Start).ThenBy(word => word.End).ToList()
@@ -174,17 +174,20 @@ public static class CaptionWriter
 
     private static string AnimationTags(CaptionStyle style, int centerY, bool isPhraseContinuation = false)
     {
-        var preset = (style.AnimationPreset ?? "karaoke").Trim().ToLowerInvariant();
-        if (isPhraseContinuation && preset is "pop" or "slide")
-            return $@"\pos(540,{centerY})";
+        var preset = (style.AnimationPreset ?? "pop").Trim().ToLowerInvariant();
+        var glow = style.ShadowEnabled ? @"\blur3" : string.Empty;
+        if (isPhraseContinuation && preset is "pop" or "slam" or "fade-slide" or "slide" or "whip")
+            return $@"\pos(510,{centerY}){glow}";
 
         return preset switch
         {
-            "classic" => $@"\pos(540,{centerY})\fad(60,40)",
-            "pop" => $@"\pos(540,{centerY})\fscx78\fscy78\t(0,85,\fscx110\fscy110)\t(85,155,\fscx100\fscy100)",
-            "slide" => $@"\move(540,{centerY + 26},540,{centerY},0,140)\fad(100,40)",
-            "karaoke-box" => $@"\pos(540,{centerY})\fscx95\fscy95\t(0,65,\fscx103\fscy103)\t(65,120,\fscx100\fscy100)",
-            _ => $@"\pos(540,{centerY})\fscx92\fscy92\t(0,70,\fscx104\fscy104)\t(70,130,\fscx100\fscy100)" // karaoke-color / karaoke
+            "static" => $@"\pos(510,{centerY}){glow}",
+            "classic" or "fade-slide" => $@"\move(510,{centerY + 24},510,{centerY},0,150)\fad(110,40){glow}",
+            "pop" => $@"\pos(510,{centerY})\fscx76\fscy76\t(0,85,\fscx112\fscy112)\t(85,155,\fscx100\fscy100){glow}",
+            "slam" => $@"\pos(510,{centerY})\fscx145\fscy145\t(0,110,\fscx100\fscy100)\fad(60,30){glow}",
+            "whip" => $@"\move(390,{centerY},510,{centerY},0,110)\fad(70,30){glow}",
+            "box-slide" or "karaoke-box" => $@"\pos(510,{centerY})\fscx95\fscy95\t(0,65,\fscx103\fscy103)\t(65,120,\fscx100\fscy100){glow}",
+            _ => $@"\pos(510,{centerY})\fscx92\fscy92\t(0,70,\fscx104\fscy104)\t(70,130,\fscx100\fscy100){glow}" // karaoke-color
         };
     }
 

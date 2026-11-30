@@ -153,10 +153,12 @@ public static class ThumbnailComposer
             // Measure actual glyph bounds so the badge stays centered under the visible text.
             var badgeWidth = Math.Min(1024, bounds.Width + paddingX * 2);
             var badgeHeight = text.Layout.Height + paddingY * 2;
+            var isTelemetry = style.BadgeShape.Equals("telemetry", StringComparison.OrdinalIgnoreCase);
             var radius = style.BadgeShape.ToLowerInvariant() switch
             {
                 "rounded" => 14,
                 "pill" => badgeHeight / 2,
+                "telemetry" => 6,
                 _ => 0
             };
             var badge = new Border
@@ -167,9 +169,24 @@ public static class ThumbnailComposer
                 Background = new SolidColorBrush(ParseColor(style.BadgeColor, Colors.Red)),
                 Effect = CreateShadow(style)
             };
-            Canvas.SetLeft(badge, (1080 - badgeWidth) / 2);
+            var badgeLeft = (1080 - badgeWidth) / 2;
+            Canvas.SetLeft(badge, badgeLeft);
             Canvas.SetTop(badge, top - paddingY);
             canvas.Children.Add(badge);
+
+            if (isTelemetry)
+            {
+                var accentBar = new Border
+                {
+                    Width = 10,
+                    Height = badgeHeight,
+                    CornerRadius = new CornerRadius(4, 0, 0, 4),
+                    Background = new SolidColorBrush(WpfColor.FromRgb(239, 68, 68))
+                };
+                Canvas.SetLeft(accentBar, badgeLeft);
+                Canvas.SetTop(accentBar, top - paddingY);
+                canvas.Children.Add(accentBar);
+            }
         }
 
         var outlineBrush = new SolidColorBrush(ParseColor(style.OutlineColor, Colors.Black));
@@ -271,7 +288,7 @@ public static class ThumbnailComposer
             "-filter_complex", filter,
             "-map", "[out]",
             "-frames:v", "1",
-            "-q:v", "2",
+            "-q:v", "1",
             outputJpgPath
         ]);
 
@@ -347,7 +364,7 @@ public static class ThumbnailComposer
         var tailArgs = new List<string>
         {
             "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", "2",
             "-t", duration.ToString("0.###", Inv),
             outputOpeningMp4
         };
@@ -409,7 +426,7 @@ public static class ThumbnailComposer
         var tailArgs = new List<string>
         {
             "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart",
             finalOutputMp4
         };
@@ -438,13 +455,22 @@ public static class ThumbnailComposer
         var key = (preset ?? "pop").Trim().ToLowerInvariant();
         return key switch
         {
-            "slide" =>
-                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.22:alpha=1[hook];" +
-                "[base][hook]overlay=(W-w)/2:'if(lt(t,0.32),90*(1-t/0.32)*(1-t/0.32),0)':shortest=1:format=auto,format=yuv420p[vout]",
-            "zoom" =>
+            "static" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba[hook];" +
+                "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",
+            "whip" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.14:alpha=1[hook];" +
+                "[base][hook]overlay='if(lt(t,0.22),-W+(W-w)/2+W*(1-(1-t/0.22)*(1-t/0.22)),(W-w)/2)':(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",
+            "wipe" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.18:alpha=1[hook];" +
+                "[base][hook]overlay=(W-w)/2:'if(lt(t,0.24),-30*(1-t/0.24),0)':shortest=1:format=auto,format=yuv420p[vout]",
+            "slam" or "zoom" =>
                 $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.12:alpha=1," +
                 "scale=w='iw*(if(lt(t,0.28),1+0.45*(1-t/0.28)*(1-t/0.28),1))':h='ih*(if(lt(t,0.28),1+0.45*(1-t/0.28)*(1-t/0.28),1))':eval=frame,format=rgba[hook];" +
                 "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",
+            "slide" =>
+                $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.22:alpha=1[hook];" +
+                "[base][hook]overlay=(W-w)/2:'if(lt(t,0.32),90*(1-t/0.32)*(1-t/0.32),0)':shortest=1:format=auto,format=yuv420p[vout]",
             "fade" =>
                 $"{vFilter};{bgPush};[1:v]format=rgba,fade=t=in:st=0:d=0.35:alpha=1[hook];" +
                 "[base][hook]overlay=(W-w)/2:(H-h)/2:shortest=1:format=auto,format=yuv420p[vout]",

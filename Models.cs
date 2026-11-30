@@ -5,6 +5,39 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Globalization;
 
+public sealed class FlowThumbnailClipItem : INotifyPropertyChanged
+{
+    private string _status = "Pending";
+    private string _prompt = string.Empty;
+    private bool _useHeroFrame = true;
+
+    public string Title { get; init; } = string.Empty;
+    public string HeroImagePath { get; init; } = string.Empty;
+    public bool HasHeroImage => !string.IsNullOrWhiteSpace(HeroImagePath) && System.IO.File.Exists(HeroImagePath);
+
+    public string Prompt
+    {
+        get => _prompt;
+        set { _prompt = value; OnPropertyChanged(); }
+    }
+
+    public bool UseHeroFrame
+    {
+        get => _useHeroFrame;
+        set { _useHeroFrame = value; OnPropertyChanged(); }
+    }
+
+    public string Status
+    {
+        get => _status;
+        set { _status = value; OnPropertyChanged(); }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public sealed class SubtitleCue
 {
     public double Start { get; init; }
@@ -44,6 +77,8 @@ public sealed class ClipCandidate
     public double OpeningMotionDurationSeconds { get; set; } = 3.0;
     public string ThumbnailFontName { get; set; } = "Anton";
     public bool PreserveFullFrame { get; set; }
+    public string FlowPrompt { get; set; } = string.Empty;
+    public bool FlowUseHeroFrame { get; set; } = true;
     public List<CondensedSegment> KeptSegments { get; set; } = [];
     public string DisplayTitle => !string.IsNullOrWhiteSpace(YouTubeTitle) ? YouTubeTitle : (!string.IsNullOrWhiteSpace(Hook) ? Hook : Name);
     public string TimeRange => $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}";
@@ -112,6 +147,8 @@ public sealed class ClipperJobClip
     [JsonPropertyName("enable_opening_motion")] public bool? EnableOpeningMotion { get; set; }
     [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
     [JsonPropertyName("preserve_full_frame")] public bool? PreserveFullFrame { get; set; }
+    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
+    [JsonPropertyName("flow_use_hero_frame")] public bool? FlowUseHeroFrame { get; set; }
     [JsonPropertyName("selected")] public bool Selected { get; set; } = true;
     [JsonPropertyName("hook")] public string Hook { get; set; } = string.Empty;
     [JsonPropertyName("reason")] public string Reason { get; set; } = string.Empty;
@@ -213,6 +250,8 @@ public sealed class CaptionStyle
     public string HighlightColor { get; set; } = "Yellow";
     public string HighlightMode { get; set; } = "color";
     public int Outline { get; set; } = 5;
+    public bool GlowEnabled { get; set; }
+    public bool ShadowEnabled { get; set; }
     public bool HighlightEnabled { get; set; } = true;
     public bool WordByWord { get; set; }
     public int PositionY { get; set; } = 1420;

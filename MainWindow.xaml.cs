@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.Http;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -494,6 +494,7 @@ public partial class MainWindow : Window
             }).ToList();
 
             await Task.WhenAll(tasks);
+            SyncFlowManifestFromEditor();
             SetStatus(isCondensed
                 ? "STATUS: Condensed video created and added to the YouTube queue."
                 : $"STATUS: Created {selected.Count} clips and added them to the YouTube queue.");
@@ -969,25 +970,44 @@ public partial class MainWindow : Window
         }
     }
 
+    private enum WorkspaceMode { Editor, ThumbnailGenerator, YouTube }
+
     private void WorkspaceMode_Click(object sender, RoutedEventArgs e)
     {
-        SetWorkspaceMode(ReferenceEquals(sender, YouTubeModeButton));
+        var mode = ReferenceEquals(sender, ThumbnailGeneratorModeButton)
+            ? WorkspaceMode.ThumbnailGenerator
+            : ReferenceEquals(sender, YouTubeModeButton)
+                ? WorkspaceMode.YouTube
+                : WorkspaceMode.Editor;
+        SetWorkspaceMode(mode);
     }
 
-    private void SetWorkspaceMode(bool youtubeMode)
+    private void SetWorkspaceMode(WorkspaceMode mode)
     {
-        EditorModeButton.IsChecked = !youtubeMode;
-        YouTubeModeButton.IsChecked = youtubeMode;
-        EditorSourcePanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorOptionsPanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        ClipListGroupBox.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorClipDetailsPanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorPreviewGroup.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorStyleGroup.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        YouTubeWorkspacePanel.Visibility = youtubeMode ? Visibility.Visible : Visibility.Collapsed;
-        EditorFooter.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        UploadFooter.Visibility = youtubeMode ? Visibility.Visible : Visibility.Collapsed;
-        if (youtubeMode)
+        var isEditor = mode == WorkspaceMode.Editor;
+        var isThumbGen = mode == WorkspaceMode.ThumbnailGenerator;
+        var isYouTube = mode == WorkspaceMode.YouTube;
+
+        EditorModeButton.IsChecked = isEditor;
+        ThumbnailGeneratorModeButton.IsChecked = isThumbGen;
+        YouTubeModeButton.IsChecked = isYouTube;
+
+        EditorSourcePanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorOptionsPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        ClipListGroupBox.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorClipDetailsPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorPreviewGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorStyleGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        ThumbnailGeneratorWorkspacePanel.Visibility = isThumbGen ? Visibility.Visible : Visibility.Collapsed;
+        YouTubeWorkspacePanel.Visibility = isYouTube ? Visibility.Visible : Visibility.Collapsed;
+        EditorFooter.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        UploadFooter.Visibility = isYouTube ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isThumbGen)
+        {
+            SetStatus("STATUS: Thumbnail Generator ready.");
+        }
+        else if (isYouTube)
         {
             UploadScheduleGrid.Items.Refresh();
             UpdateUploadQueueSummary();
@@ -2421,11 +2441,12 @@ public partial class MainWindow : Window
         FontSizeSlider.Value = Math.Clamp(style.FontSize, (int)FontSizeSlider.Minimum, (int)FontSizeSlider.Maximum);
         SetColorChoice(TextColorBox, TextColorHexBox, style.TextColor);
         SetColorChoice(HighlightColorBox, HighlightColorHexBox, style.HighlightColor);
-        var presetTag = !style.HighlightEnabled ? "classic"
-            : style.HighlightMode.Equals("box", StringComparison.OrdinalIgnoreCase) ? "karaoke-box"
-            : style.AnimationPreset.Equals("pop", StringComparison.OrdinalIgnoreCase) ? "pop"
-            : "karaoke-color";
-        SetCombo(SubtitlePresetBox, presetTag);
+        var animTag = string.IsNullOrWhiteSpace(style.AnimationPreset) ? "pop" : style.AnimationPreset;
+        SetCombo(SubtitlePresetBox, animTag);
+        var highlightTag = !style.HighlightEnabled ? "none" : (string.IsNullOrWhiteSpace(style.HighlightMode) ? "color" : style.HighlightMode);
+        SetCombo(SubtitleHighlightModeBox, highlightTag);
+        SubtitleGlowCheckBox.IsChecked = style.GlowEnabled;
+        SubtitleOutlineSlider.Value = Math.Clamp(style.Outline, (int)SubtitleOutlineSlider.Minimum, (int)SubtitleOutlineSlider.Maximum);
         PositionYSlider.Value = Math.Clamp(style.PositionY, (int)PositionYSlider.Minimum, (int)PositionYSlider.Maximum);
     }
 
@@ -2441,6 +2462,7 @@ public partial class MainWindow : Window
         ThumbnailFirstLineColorBox.Text = style.FirstLineColor;
         ThumbnailSecondLineColorBox.Text = style.SecondLineColor;
         ThumbnailBadgeCheckBox.IsChecked = style.BadgeEnabled;
+        SetCombo(ThumbnailBadgeShapeBox, string.IsNullOrWhiteSpace(style.BadgeShape) ? "rounded" : style.BadgeShape);
         ThumbnailBadgeColorBox.Text = style.BadgeColor;
         ThumbnailPositionSlider.Value = Math.Clamp(style.PositionY, (int)ThumbnailPositionSlider.Minimum, (int)ThumbnailPositionSlider.Maximum);
         _updatingClipControls = wasUpdating;
@@ -2491,7 +2513,7 @@ public partial class MainWindow : Window
         ShadowOpacity = 0.8,
         BadgeEnabled = ThumbnailBadgeCheckBox?.IsChecked == true,
         BadgeColor = ReadHexColor(ThumbnailBadgeColorBox, "#D9232E"),
-        BadgeShape = "rounded",
+        BadgeShape = SelectedText(ThumbnailBadgeShapeBox, "rounded"),
         LineSpacing = 8,
         PositionY = (int)(ThumbnailPositionSlider?.Value ?? 565),
         OpeningAnimationPreset = SelectedText(OpeningAnimationPresetBox, "pop")
@@ -2576,9 +2598,9 @@ public partial class MainWindow : Window
 
     private CaptionStyle ReadStyle()
     {
-        var preset = SelectedText(SubtitlePresetBox, "karaoke-box");
-        var isClassic = preset == "classic";
-        var isBox = preset == "karaoke-box";
+        var preset = SelectedText(SubtitlePresetBox, "pop");
+        var highlightMode = SelectedText(SubtitleHighlightModeBox, "color");
+        var highlightEnabled = !string.Equals(highlightMode, "none", StringComparison.OrdinalIgnoreCase);
         return new CaptionStyle
         {
             FontName = (FontBox?.SelectedItem as SubtitleFontOption)?.FamilyName ?? "Segoe UI",
@@ -2590,10 +2612,11 @@ public partial class MainWindow : Window
             LineSpacing = 12,
             TextColor = ReadColorChoice(TextColorBox, TextColorHexBox, "White"),
             HighlightColor = ReadColorChoice(HighlightColorBox, HighlightColorHexBox, "Yellow"),
-            HighlightMode = isBox ? "box" : "color",
-            HighlightEnabled = !isClassic,
-            Outline = isClassic ? 4 : 5,
-            PositionY = (int)(PositionYSlider?.Value ?? 1420),
+            HighlightMode = highlightEnabled ? highlightMode : "color",
+            HighlightEnabled = highlightEnabled,
+            Outline = (int)(SubtitleOutlineSlider?.Value ?? 5),
+            GlowEnabled = SubtitleGlowCheckBox?.IsChecked == true,
+            PositionY = (int)(PositionYSlider?.Value ?? 1400),
             MaxLines = 2,
             WordByWord = false,
             TextCase = "sentence",
@@ -2890,6 +2913,9 @@ public partial class MainWindow : Window
         SaveSubtitlePresetButton.IsEnabled = !busy;
         DeleteSubtitlePresetButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace((CustomSubtitlePresetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
         SubtitlePresetBox.IsEnabled = !busy;
+        SubtitleHighlightModeBox.IsEnabled = !busy;
+        SubtitleGlowCheckBox.IsEnabled = !busy;
+        SubtitleOutlineSlider.IsEnabled = !busy;
         FontBox.IsEnabled = !busy;
         ImportFontButton.IsEnabled = !busy;
         FontSizeSlider.IsEnabled = !busy;
@@ -2910,6 +2936,7 @@ public partial class MainWindow : Window
         CancelButton.IsEnabled = busy;
         SetupButton.IsEnabled = !busy;
         EditorModeButton.IsEnabled = !busy;
+        ThumbnailGeneratorModeButton.IsEnabled = !busy;
         YouTubeModeButton.IsEnabled = !busy;
         UpdateModeDependentControls();
         if (!busy) UpdateUploadMetadataCounters();
@@ -3075,5 +3102,497 @@ public partial class MainWindow : Window
         while (LogBox.Document.Blocks.Count > 3000)
             LogBox.Document.Blocks.Remove(LogBox.Document.Blocks.FirstBlock!);
         LogBox.ScrollToEnd();
+    }
+
+    private readonly List<FlowThumbnailClipItem> _flowClips = [];
+    private string _flowLastOutputPath = string.Empty;
+    private bool _updatingFlowControls;
+    private FileSystemWatcher? _downloadsWatcher;
+    private string _lastCaughtDownloadPath = string.Empty;
+
+    private static string GetDownloadsFolder() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    private void StartDownloadsWatcher()
+    {
+        if (_downloadsWatcher is not null) return;
+        var downloadsDir = GetDownloadsFolder();
+        if (!Directory.Exists(downloadsDir)) return;
+
+        _downloadsWatcher = new FileSystemWatcher(downloadsDir)
+        {
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
+            IncludeSubdirectories = false,
+            EnableRaisingEvents = true
+        };
+        _downloadsWatcher.Created += OnDownloadsFileEvent;
+        _downloadsWatcher.Renamed += OnDownloadsFileEvent;
+        _downloadsWatcher.Changed += OnDownloadsFileEvent;
+    }
+
+    private void StopDownloadsWatcher()
+    {
+        if (_downloadsWatcher is null) return;
+        _downloadsWatcher.EnableRaisingEvents = false;
+        _downloadsWatcher.Dispose();
+        _downloadsWatcher = null;
+    }
+
+    private void FlowAutoCatchToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (FlowAutoCatchToggle is null) return;
+        var enabled = FlowAutoCatchToggle.IsChecked == true;
+        FlowAutoCatchToggle.Content = enabled ? "AUTO-CATCH DOWNLOADS: ON" : "AUTO-CATCH DOWNLOADS: OFF";
+        if (enabled)
+        {
+            StartDownloadsWatcher();
+            if (FlowStatusText is not null)
+                FlowStatusText.Text = "Auto-Catch ON: siap menangkap gambar baru dari folder Downloads.";
+        }
+        else
+        {
+            StopDownloadsWatcher();
+            if (FlowStatusText is not null)
+                FlowStatusText.Text = "Auto-Catch OFF.";
+        }
+    }
+
+    private static bool IsSupportedDownloadedImage(string path)
+    {
+        var ext = Path.GetExtension(path);
+        if (string.IsNullOrWhiteSpace(ext)) return false;
+        if (ext.Equals(".crdownload", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".tmp", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".part", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnDownloadsFileEvent(object sender, FileSystemEventArgs e)
+    {
+        if (!IsSupportedDownloadedImage(e.FullPath)) return;
+
+        _ = Task.Run(async () =>
+        {
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                await Task.Delay(350);
+                try
+                {
+                    if (!File.Exists(e.FullPath)) return;
+                    var info = new FileInfo(e.FullPath);
+                    if (info.Length == 0) continue;
+                    using var stream = File.Open(e.FullPath, FileMode.Open, FileAccess.Read, FileShare.None);
+                    break;
+                }
+                catch
+                {
+                    if (attempt == 19) return;
+                }
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (FlowAutoCatchToggle?.IsChecked != true) return;
+                if (string.Equals(_lastCaughtDownloadPath, e.FullPath, StringComparison.OrdinalIgnoreCase)) return;
+                ApplyDownloadedThumbnailToActiveClip(e.FullPath, moveFile: true);
+            });
+        });
+    }
+
+    private void FlowCatchLatestButton_Click(object sender, RoutedEventArgs e)
+    {
+        var downloadsDir = GetDownloadsFolder();
+        if (!Directory.Exists(downloadsDir))
+        {
+            FlowStatusText.Text = "Folder Downloads tidak ditemukan.";
+            return;
+        }
+
+        var latestImage = Directory.EnumerateFiles(downloadsDir)
+            .Where(IsSupportedDownloadedImage)
+            .Select(f => new FileInfo(f))
+            .Where(fi => fi.LastWriteTimeUtc >= DateTime.UtcNow.AddMinutes(-15))
+            .OrderByDescending(fi => fi.LastWriteTimeUtc)
+            .FirstOrDefault();
+
+        if (latestImage is null)
+        {
+            FlowStatusText.Text = "Tidak ada gambar baru di folder Downloads dalam 15 menit terakhir.";
+            return;
+        }
+
+        ApplyDownloadedThumbnailToActiveClip(latestImage.FullName, moveFile: true);
+    }
+
+    private void ApplyDownloadedThumbnailToActiveClip(string downloadedImagePath, bool moveFile)
+    {
+        if (FlowClipsList.SelectedItem is not FlowThumbnailClipItem item)
+        {
+            FlowStatusText.Text = "Pilih klip terlebih dahulu di daftar sebelah kiri sebelum download.";
+            return;
+        }
+
+        try
+        {
+            var outputPath = !string.IsNullOrWhiteSpace(item.HeroImagePath)
+                ? item.HeroImagePath
+                : Path.Combine(
+                    !string.IsNullOrWhiteSpace(OutputBox.Text) ? OutputBox.Text.Trim() : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clipper98"),
+                    $"{SanitizeFileName(item.Title)}.jpg");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+
+            var bmp = LoadBitmapNoLock(downloadedImagePath);
+            if (bmp is null) return;
+
+            var encoder = new JpegBitmapEncoder { QualityLevel = 95 };
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using (var outStream = File.Create(outputPath))
+            {
+                encoder.Save(outStream);
+            }
+
+            _lastCaughtDownloadPath = downloadedImagePath;
+            if (moveFile)
+            {
+                try { File.Delete(downloadedImagePath); } catch { }
+            }
+
+            _flowLastOutputPath = outputPath;
+            var currentIndex = _flowClips.IndexOf(item);
+            if (currentIndex >= 0)
+            {
+                var updated = new FlowThumbnailClipItem
+                {
+                    Title = item.Title,
+                    HeroImagePath = outputPath,
+                    Prompt = item.Prompt,
+                    UseHeroFrame = item.UseHeroFrame,
+                    Status = "Completed (overwritten)"
+                };
+                _flowClips[currentIndex] = updated;
+                FlowClipsList.ItemsSource = null;
+                FlowClipsList.ItemsSource = _flowClips;
+                FlowClipsList.SelectedItem = updated;
+            }
+
+            FlowHeroPreviewImage.Source = LoadBitmapNoLock(outputPath);
+            FlowResultPreviewImage.Source = LoadBitmapNoLock(outputPath);
+            FlowResultPathText.Text = Path.GetFileName(outputPath);
+            FlowOpenOutputButton.IsEnabled = true;
+
+            WriteLog($"Auto-caught & renamed thumbnail: {Path.GetFileName(downloadedImagePath)} -> {Path.GetFileName(outputPath)}");
+            FlowStatusText.Text = $"Berhasil! Disimpan sebagai {Path.GetFileName(outputPath)}";
+
+            if (FlowAutoNextCheckBox?.IsChecked == true && currentIndex >= 0 && currentIndex + 1 < _flowClips.Count)
+            {
+                FlowClipsList.SelectedIndex = currentIndex + 1;
+                if (FlowClipsList.SelectedItem is FlowThumbnailClipItem nextItem && !string.IsNullOrWhiteSpace(nextItem.Prompt))
+                {
+                    System.Windows.Clipboard.SetText(nextItem.Prompt);
+                    FlowStatusText.Text = $"Saved {Path.GetFileName(outputPath)} -> Otomatis pindah & copy prompt klip #{currentIndex + 2}!";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            FlowStatusText.Text = $"ERROR menangkap file: {ex.Message}";
+            WriteLog($"ERROR catching downloaded thumbnail: {ex.Message}");
+        }
+    }
+
+    private void SyncFlowManifestFromEditor()
+    {
+        if (string.IsNullOrWhiteSpace(_manifestPath) || !File.Exists(_manifestPath)) return;
+        LoadFlowManifest(_manifestPath, OutputBox.Text.Trim());
+    }
+
+    private void FlowImportManifestButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new WpfOpenFileDialog
+        {
+            Title = "Import Clipper Manifest (.py) for Thumbnail Generator",
+            Filter = "Clipper Python manifest (*.py)|*.py|All files (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        LoadFlowManifest(dialog.FileName, OutputBox.Text.Trim());
+    }
+
+    private static string FormatCompactTimestampRange(double startSec, double endSec)
+    {
+        var startTs = TimeSpan.FromSeconds(Math.Max(0, startSec));
+        var endTs = TimeSpan.FromSeconds(Math.Max(0, endSec));
+        return $"{(int)startTs.TotalHours:D2}{startTs.Minutes:D2}{startTs.Seconds:D2}-{(int)endTs.TotalHours:D2}{endTs.Minutes:D2}{endTs.Seconds:D2}";
+    }
+
+    private static string ResolveHeroFramePath(string baseDir, int clipNumber, string fallbackSafeBase, string? sourceTitle = null, ClipCandidate? clip = null)
+    {
+        var fallbackPath = Path.Combine(baseDir, $"{fallbackSafeBase}.jpg");
+        if (File.Exists(fallbackPath)) return fallbackPath;
+
+        if (Directory.Exists(baseDir))
+        {
+            var allJpgs = Directory.EnumerateFiles(baseDir, "*.jpg", SearchOption.AllDirectories).ToList();
+
+            if (clip is not null)
+            {
+                var exactBase = Path.GetFileNameWithoutExtension(ClipPipeline.BuildFileName(sourceTitle ?? string.Empty, clip));
+                var exactMatch = allJpgs.FirstOrDefault(f =>
+                    string.Equals(Path.GetFileNameWithoutExtension(f), exactBase, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(exactMatch)) return exactMatch;
+
+                var timeRangeTag = FormatCompactTimestampRange(clip.Start, clip.End);
+                if (!string.IsNullOrWhiteSpace(clip.Name))
+                {
+                    var idAndTimeMatch = allJpgs
+                        .Where(f =>
+                        {
+                            var fn = Path.GetFileNameWithoutExtension(f);
+                            return fn.Contains(clip.Name, StringComparison.OrdinalIgnoreCase)
+                                && fn.Contains(timeRangeTag, StringComparison.OrdinalIgnoreCase);
+                        })
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .FirstOrDefault();
+                    if (!string.IsNullOrWhiteSpace(idAndTimeMatch)) return idAndTimeMatch;
+                }
+
+                var timeOnlyMatch = allJpgs
+                    .Where(f => Path.GetFileNameWithoutExtension(f).EndsWith($"_{timeRangeTag}", StringComparison.OrdinalIgnoreCase)
+                             || Path.GetFileNameWithoutExtension(f).Contains(timeRangeTag, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(timeOnlyMatch)) return timeOnlyMatch;
+            }
+
+            var clipTag = clip is not null && !string.IsNullOrWhiteSpace(clip.Name)
+                ? $"_{clip.Name}_"
+                : $"_clip_{clipNumber:D2}_";
+            var matched = allJpgs
+                .Where(f => Path.GetFileName(f).Contains(clipTag, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+
+            if (!string.IsNullOrWhiteSpace(matched)) return matched;
+        }
+
+        return fallbackPath;
+    }
+
+    private void LoadFlowManifest(string manifestPath, string outputFolder)
+    {
+        try
+        {
+            var loaded = ClipperJobScript.Load(manifestPath);
+            FlowManifestPathBox.Text = manifestPath;
+            _flowClips.Clear();
+
+            var baseDir = !string.IsNullOrWhiteSpace(outputFolder) && Directory.Exists(outputFolder)
+                ? outputFolder
+                : Path.GetDirectoryName(manifestPath) ?? Environment.CurrentDirectory;
+
+            var selectedClips = loaded.Clips.Where(c => c.IsSelected).ToList();
+            var selectedRaw = loaded.Manifest.ClipsData.Where(c => c.Selected).ToList();
+
+            if (selectedRaw.Count > 0)
+            {
+                for (int i = 0; i < selectedRaw.Count; i++)
+                {
+                    var raw = selectedRaw[i];
+                    var matchedClip = i < selectedClips.Count ? selectedClips[i] : null;
+                    var sourceTitle = matchedClip?.SourceTitle ?? loaded.Manifest.Source.Title;
+                    var title = !string.IsNullOrWhiteSpace(raw.YouTubeTitle) ? raw.YouTubeTitle : (!string.IsNullOrWhiteSpace(raw.Hook) ? raw.Hook : raw.Id);
+                    var safeBase = SanitizeFileName(title);
+                    var heroPath = ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, matchedClip);
+                    var prompt = false
+                        ? raw.FlowPrompt.Trim()
+                        : BuildFallbackFlowPrompt(raw.Hook, raw.ThumbnailHook);
+                    var useHero = true;
+                    _flowClips.Add(new FlowThumbnailClipItem
+                    {
+                        Title = title,
+                        HeroImagePath = heroPath,
+                        Prompt = prompt,
+                        UseHeroFrame = useHero,
+                        Status = File.Exists(heroPath) ? "Hero frame ready" : "Hero frame not found yet"
+                    });
+                }
+            }
+            else
+            {
+                for (int i = 0; i < selectedClips.Count; i++)
+                {
+                    var clip = selectedClips[i];
+                    var sourceTitle = string.IsNullOrWhiteSpace(clip.SourceTitle) ? loaded.Manifest.Source.Title : clip.SourceTitle;
+                    var title = clip.DisplayTitle;
+                    var safeBase = SanitizeFileName(title);
+                    var heroPath = ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, clip);
+                    _flowClips.Add(new FlowThumbnailClipItem
+                    {
+                        Title = title,
+                        HeroImagePath = heroPath,
+                        Prompt = BuildFallbackFlowPrompt(clip.Hook, clip.ThumbnailHook),
+                        UseHeroFrame = true,
+                        Status = File.Exists(heroPath) ? "Hero frame ready" : "Hero frame not found yet"
+                    });
+                }
+            }
+
+            FlowClipsList.ItemsSource = null;
+            FlowClipsList.ItemsSource = _flowClips;
+            if (_flowClips.Count > 0) FlowClipsList.SelectedIndex = 0;
+            if (FlowAutoCatchToggle?.IsChecked == true) StartDownloadsWatcher();
+            FlowStatusText.Text = $"Loaded {_flowClips.Count} clip(s). Auto-Catch aktif memantau folder Downloads.";
+        }
+        catch (Exception ex)
+        {
+            FlowStatusText.Text = $"ERROR loading manifest: {ex.Message}";
+            WriteLog($"ERROR loading Flow manifest: {ex.Message}");
+        }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "clip" : cleaned;
+    }
+
+    private static string BuildFallbackFlowPrompt(string? hook, string? thumbnailHook)
+    {
+        var subject = !string.IsNullOrWhiteSpace(thumbnailHook) ? thumbnailHook.Replace("\n", " ").Trim()
+            : (!string.IsNullOrWhiteSpace(hook) ? hook.Trim() : "dramatic viral moment");
+        return $"Create a high-contrast 9:16 vertical YouTube Shorts thumbnail based on this hero frame, capturing \"{subject}\", dramatic rim lighting, sharp facial focus, vibrant background, clean composition, no text.";
+    }
+
+    private void FlowClipsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (FlowClipsList.SelectedItem is not FlowThumbnailClipItem item) return;
+        _updatingFlowControls = true;
+        FlowHeroPathBox.Text = item.HeroImagePath;
+        FlowHeroPreviewImage.Source = LoadBitmapNoLock(item.HeroImagePath);
+        FlowPromptBox.Text = item.Prompt;
+        _updatingFlowControls = false;
+    }
+
+    private void FlowPromptBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_updatingFlowControls || FlowClipsList.SelectedItem is not FlowThumbnailClipItem item) return;
+        item.Prompt = FlowPromptBox.Text;
+    }
+
+    private void FlowBrowseHeroButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select Hero Frame Image",
+            Filter = "Image Files (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp|All Files (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        FlowHeroPathBox.Text = dialog.FileName;
+        FlowHeroPreviewImage.Source = LoadBitmapNoLock(dialog.FileName);
+        if (FlowClipsList.SelectedItem is FlowThumbnailClipItem item)
+        {
+            var idx = _flowClips.IndexOf(item);
+            if (idx >= 0)
+            {
+                var updated = new FlowThumbnailClipItem
+                {
+                    Title = item.Title,
+                    HeroImagePath = dialog.FileName,
+                    Prompt = item.Prompt,
+                    UseHeroFrame = item.UseHeroFrame,
+                    Status = "Hero frame ready"
+                };
+                _flowClips[idx] = updated;
+                FlowClipsList.ItemsSource = null;
+                FlowClipsList.ItemsSource = _flowClips;
+                FlowClipsList.SelectedItem = updated;
+            }
+        }
+        FlowStatusText.Text = $"Hero frame loaded: {Path.GetFileName(dialog.FileName)}";
+    }
+
+    private void FlowOpenHeroFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var path = FlowHeroPathBox.Text.Trim();
+        if (File.Exists(path))
+        {
+            Process.Start("explorer.exe", $"/select,\"{path}\"");
+            return;
+        }
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+            Process.Start("explorer.exe", $"\"{dir}\"");
+    }
+
+    private void FlowOpenBrowserButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FlowAutoCatchToggle?.IsChecked == true) StartDownloadsWatcher();
+        Process.Start(new ProcessStartInfo { FileName = "https://flow.google", UseShellExecute = true });
+        FlowStatusText.Text = "Google Flow dibuka di browser default kamu. Auto-Catch siap menangkap hasil download.";
+    }
+
+    private void FlowCopyPromptButton_Click(object sender, RoutedEventArgs e)
+    {
+        var prompt = FlowPromptBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            FlowStatusText.Text = "Prompt kosong.";
+            return;
+        }
+        if (FlowAutoCatchToggle?.IsChecked == true) StartDownloadsWatcher();
+        System.Windows.Clipboard.SetText(prompt);
+        FlowStatusText.Text = "Prompt disalin! Paste ke Flow lalu download — file akan otomatis ter-rename.";
+    }
+
+    private void FlowCopyPictureButton_Click(object sender, RoutedEventArgs e)
+    {
+        var heroPath = FlowHeroPathBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(heroPath) || !File.Exists(heroPath))
+        {
+            if (FlowClipsList.SelectedItem is FlowThumbnailClipItem item && !string.IsNullOrWhiteSpace(item.HeroImagePath) && File.Exists(item.HeroImagePath))
+                heroPath = item.HeroImagePath;
+            else
+            {
+                FlowStatusText.Text = "Gambar Hero Frame belum ditemukan.";
+                return;
+            }
+        }
+
+        var bitmap = LoadBitmapNoLock(heroPath);
+        if (bitmap is null)
+        {
+            FlowStatusText.Text = "Gagal membaca gambar Hero Frame.";
+            return;
+        }
+
+        if (FlowAutoCatchToggle?.IsChecked == true) StartDownloadsWatcher();
+        System.Windows.Clipboard.SetImage(bitmap);
+        FlowStatusText.Text = $"Gambar Hero Frame ({Path.GetFileName(heroPath)}) disalin! Paste langsung ke Google Flow.";
+    }
+
+    private void FlowOpenOutputButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_flowLastOutputPath) || !File.Exists(_flowLastOutputPath)) return;
+        Process.Start("explorer.exe", $"/select,\"{_flowLastOutputPath}\"");
+    }
+
+    private static BitmapImage? LoadBitmapNoLock(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.UriSource = new Uri(path, UriKind.Absolute);
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
     }
 }
