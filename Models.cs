@@ -76,9 +76,6 @@ public sealed class ClipCandidate
     public double? SecondaryFrameSeconds { get; set; }
     public string ThumbnailHook { get; set; } = string.Empty;
     public string FlowPrompt { get; set; } = string.Empty;
-    public string SourceUrl { get; set; } = string.Empty;
-    public string SourceTitle { get; set; } = string.Empty;
-    public double? SourceDurationSeconds { get; set; }
     public bool EnableOpeningMotion { get; set; }
     public bool EnableColdOpenVo { get; set; } = true;
     public double OpeningMotionDurationSeconds { get; set; } = 2.0;

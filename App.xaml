@@ -53,9 +53,9 @@
     </DrawingImage>
 
     <Style x:Key="ModeIconButtonStyle" TargetType="ToggleButton">
-      <Setter Property="Width" Value="126" />
-      <Setter Property="Height" Value="34" />
-      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Padding" Value="6" />
       <Setter Property="Margin" Value="0,0,6,0" />
       <Setter Property="Background" Value="{DynamicResource FaceBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />

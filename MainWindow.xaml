@@ -19,24 +19,15 @@
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <ToggleButton x:Name="EditorModeButton" Style="{StaticResource ModeIconButtonStyle}" IsChecked="True" Click="WorkspaceMode_Click"
                         ToolTip="Editor" AutomationProperties.Name="Editor">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Image Source="{StaticResource ClapperboardIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
-              <TextBlock Text="EDITOR" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
-            </StackPanel>
+            <Image Source="{StaticResource ClapperboardIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
           </ToggleButton>
           <ToggleButton x:Name="ThumbnailModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
                         ToolTip="Thumbnail" AutomationProperties.Name="Thumbnail">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Image Source="{StaticResource PolaroidIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
-              <TextBlock Text="THUMBNAIL" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
-            </StackPanel>
+            <Image Source="{StaticResource PolaroidIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
           </ToggleButton>
           <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Margin="0" Click="WorkspaceMode_Click"
                         ToolTip="Publisher" AutomationProperties.Name="Publisher">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Image Source="{StaticResource YouTubeIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
-              <TextBlock Text="PUBLISHER" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
-            </StackPanel>
+            <Image Source="{StaticResource YouTubeIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
           </ToggleButton>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

@@ -246,7 +246,7 @@ internal static class FfmpegEncoderHelper
         {
             "-c:v", "libx264", "-profile:v", "high", "-preset", cpuPreset, "-crf", "18", "-threads", threads
         });
-        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "speed", "-b:v", "10M" });
+        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "quality", "-b:v", "16M" });
         var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[] { "-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "16M" });
         var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[] { "-c:v", "h264_qsv", "-preset", "veryfast", "-b:v", "16M" });
 

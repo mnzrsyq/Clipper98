@@ -587,10 +587,14 @@ public sealed class ClipPipeline
         var voVolStr = voVol.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         var origVolStr = origVol.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
+        var mainProbe = await MediaProbe.ProbeAsync(outputPath, ct);
+        var targetFps = mainProbe.FrameRate is > 0 ? Math.Min(60.0, mainProbe.FrameRate.Value) : 30.0;
+        var fpsStr = targetFps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
         if (isImage)
         {
             var introDuration = voDuration is > 0.2 ? Math.Max(1.5, voDuration.Value + 0.35) : 2.5;
-            var frames = Math.Max(45, (int)Math.Ceiling(introDuration * 30.0));
+            var frames = Math.Max(45, (int)Math.Ceiling(introDuration * targetFps));
             var durStr = introDuration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
             var baseArgs = new List<string> { "-y", "-threads", renderThreads, "-loop", "1", "-i", assetPath };
@@ -600,13 +604,13 @@ public sealed class ClipPipeline
                 baseArgs.AddRange(["-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
 
             baseArgs.AddRange([
-                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.12)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,setsar=1,format=yuv420p",
+                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.12)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps={fpsStr},setsar=1,format=yuv420p",
                 "-af", voPath is not null ? $"aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={voVolStr},apad=whole_dur={durStr},atrim=0:{durStr}" : $"aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{durStr}",
                 "-t", durStr
             ]);
             var tailArgs = new List<string>
             {
-                "-r", "30", "-pix_fmt", "yuv420p",
+                "-r", fpsStr, "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
                 introPath
             };
@@ -646,7 +650,7 @@ public sealed class ClipPipeline
                 audioGraph = "[1:a]aformat=sample_rates=48000:channel_layouts=stereo[aout]";
             }
 
-            var filterComplex = $"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[vout];{audioGraph}";
+            var filterComplex = $"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[vout];{audioGraph}";
             baseArgs.AddRange([
                 "-filter_complex_threads", renderThreads,
                 "-filter_complex", filterComplex,
@@ -655,7 +659,7 @@ public sealed class ClipPipeline
             ]);
             var tailArgs = new List<string>
             {
-                "-r", "30", "-pix_fmt", "yuv420p",
+                "-r", fpsStr, "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
                 introPath
             };
@@ -666,7 +670,6 @@ public sealed class ClipPipeline
 
         var mergedPath = Path.Combine(job, "merged_with_intro.mp4");
         progress.Report(JobProgress.Stage("Menggabungkan intro Google Flow dengan klip utama..."));
-        var mainProbe = await MediaProbe.ProbeAsync(outputPath, ct);
         var concatBaseArgs = new List<string> { "-y", "-threads", renderThreads, "-i", introPath, "-i", outputPath };
         string concatFilter;
         if (!mainProbe.HasAudio)
@@ -674,18 +677,18 @@ public sealed class ClipPipeline
             var mainDurStr = Math.Max(0.5, mainProbe.DurationSeconds ?? 5.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             concatBaseArgs.AddRange(["-f", "lavfi", "-t", mainDurStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
             concatFilter =
-                "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v0];" +
+                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0];" +
                 "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v1];" +
+                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1];" +
                 "[2:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]";
         }
         else
         {
             concatFilter =
-                "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v0];" +
+                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0];" +
                 "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v1];" +
+                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1];" +
                 "[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]";
         }
@@ -696,7 +699,7 @@ public sealed class ClipPipeline
         ]);
         var concatTailArgs = new List<string>
         {
-            "-r", "30", "-pix_fmt", "yuv420p",
+            "-r", fpsStr, "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
             "-movflags", "+faststart",
             mergedPath

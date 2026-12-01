@@ -407,7 +407,6 @@ public static class ThumbnailComposer
 
         var tailArgs = new List<string>
         {
-            "-r", "30",
             "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", "2",
             "-t", duration.ToString("0.###", Inv),
@@ -463,8 +462,10 @@ public static class ThumbnailComposer
         var transDurStr = transDur.ToString("0.###", Inv);
         var offsetStr = offset.ToString("0.###", Inv);
 
-        var v0Norm = "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v0]";
-        var v1Norm = "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v1]";
+        var targetFps = mainProbe.FrameRate is > 0 ? Math.Min(60.0, mainProbe.FrameRate.Value) : 30.0;
+        var fpsStr = targetFps.ToString("0.###", Inv);
+        var v0Norm = $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0]";
+        var v1Norm = $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1]";
 
         string filterComplex;
         if (openingProbe.HasAudio && mainProbe.HasAudio)
@@ -523,7 +524,7 @@ public static class ThumbnailComposer
 
         var tailArgs = new List<string>
         {
-            "-r", "30",
+            "-r", fpsStr,
             "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart",
