@@ -29,6 +29,18 @@
         </DrawingGroup>
       </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="PolaroidIcon">
+      <DrawingImage.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#202020" Geometry="M 4,3 H 28 V 29 H 4 Z" />
+          <GeometryDrawing Brush="#ECE9D8" Geometry="M 5,4 H 27 V 28 H 5 Z" />
+          <GeometryDrawing Brush="#2B5B84" Geometry="M 7,6 H 25 V 20 H 7 Z" />
+          <GeometryDrawing Brush="#F2C94C" Geometry="M 19,8 H 23 V 12 H 19 Z" />
+          <GeometryDrawing Brush="#56CCF2" Geometry="M 7,15 L 13,10 L 18,15 L 22,12 L 25,15 V 20 H 7 Z" />
+          <GeometryDrawing Brush="#FFFFFF" Geometry="M 6,5 H 26 V 6 H 6 Z" />
+        </DrawingGroup>
+      </DrawingImage.Drawing>
+    </DrawingImage>
     <DrawingImage x:Key="YouTubeIcon">
       <DrawingImage.Drawing>
         <DrawingGroup>

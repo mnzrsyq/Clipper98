@@ -29,7 +29,9 @@ Sebelum menyerahkan manifest, periksa ucapan tepat di awal dan akhir setiap kand
 
 ## Format manifest wajib
 
-Clipper98 tidak menjalankan Python. Importer membaca teks setelah `CLIPPER_JOB =` sebagai JSON dengan dukungan terbatas untuk literal Python `True`, `False`, dan `None`. Karena itu, file harus berisi satu assignment `CLIPPER_JOB` yang nilainya hanya object/list/string/angka/boolean/null. Gunakan tanda kutip ganda untuk semua key dan string, jangan pakai komentar, jangan pakai trailing comma, dan jangan tambahkan Markdown fence, penjelasan, import, fungsi, kode, atau teks sebelum/sesudah assignment. Tanda kutip dan baris baru di dalam string harus di-escape sebagai literal JSON (`\"`, `\n`).
+Clipper98 tidak menjalankan Python. Importer membaca teks setelah `CLIPPER_JOB =` sebagai JSON dengan dukungan terbatas untuk literal Python `True`, `False`, dan `None`. Karena itu, file harus berisi satu assignment `CLIPPER_JOB` yang nilainya hanya object/list/string/angka/boolean/null. Gunakan tanda kutip ganda untuk semua key dan string, jangan pakai komentar, jangan pakai trailing comma, dan jangan tambahkan Markdown fence, penjelasan, import, fungsi, kode, atau teks sebelum/sesudah assignment. **Setiap nilai string wajib tetap pada satu baris fisik. Jangan pernah menekan Enter di antara tanda kutip pembuka dan penutup.** Jika string perlu pemisah baris, tulis karakter escape `\\n` di dalam string, bukan baris baru sungguhan. Escape tanda kutip dan backslash sesuai JSON.
+
+Sebelum mengirim, periksa file secara visual: semua baris baru hanya boleh berada di antara field atau struktur, tidak boleh ada baris yang dimulai saat string masih terbuka. Untuk mencegah output terpotong atau string pecah, buat deskripsi tetap satu baris dan ringkas.
 
 Ikuti nama field dan struktur pada contoh secara persis. Jangan menambah, menghilangkan, atau mengganti field; jangan mengubah tipe nilainya. Setiap item `clips_data` harus memiliki semua field yang dicontohkan, termasuk `hashtags` sebagai list dan `selected` sebagai boolean Python (`True`/`False`).
 

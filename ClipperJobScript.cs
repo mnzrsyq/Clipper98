@@ -81,10 +81,23 @@ public static class ClipperJobScript
         if (manifest.SchemaVersion != 1) throw new InvalidOperationException($"Manifest version {manifest.SchemaVersion} is not supported.");
         if (manifest.Mode is null || manifest.KeepSegments is null || manifest.ClipsData is null)
             throw new InvalidOperationException("The manifest mode or segment list is invalid.");
-        if (!string.Equals(manifest.Source.Platform, "youtube", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The manifest source must be a YouTube video.");
-        if (!IsYouTubeUrl(manifest.Source.Url))
-            throw new InvalidOperationException("The YouTube URL in the manifest is invalid.");
+        if (manifest.Sources.Count > 0)
+        {
+            foreach (var src in manifest.Sources)
+            {
+                if (!string.Equals(src.Platform, "youtube", StringComparison.OrdinalIgnoreCase) || !IsYouTubeUrl(src.Url))
+                    throw new InvalidOperationException($"The YouTube URL in source '{src.SourceId}' is invalid.");
+            }
+            if (string.IsNullOrWhiteSpace(manifest.Source.Url))
+                manifest.Source = manifest.Sources[0];
+        }
+        else
+        {
+            if (!string.Equals(manifest.Source.Platform, "youtube", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The manifest source must be a YouTube video.");
+            if (!IsYouTubeUrl(manifest.Source.Url))
+                throw new InvalidOperationException("The YouTube URL in the manifest is invalid.");
+        }
         if (manifest.Constraints.MaxHeight is < 1 or > 1080)
             throw new InvalidOperationException("Manifest resolution cannot exceed 1080p.");
         if (string.Equals(manifest.Mode, "condense", StringComparison.OrdinalIgnoreCase))
@@ -96,8 +109,9 @@ public static class ClipperJobScript
         }
         else
         {
-            if (!manifest.Mode.Equals("short_clips", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("The manifest mode must be short_clips or condense.");
+            if (!manifest.Mode.Equals("short_clips", StringComparison.OrdinalIgnoreCase) &&
+                !manifest.Mode.Equals("multi_source_daily", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The manifest mode must be short_clips, multi_source_daily, or condense.");
             if (manifest.RequestedCandidateCount is < 1 or > 20)
                 throw new InvalidOperationException("The manifest must request between 1 and 20 candidates.");
             if (manifest.ClipsData.Count is < 1 or > 20)
@@ -178,17 +192,21 @@ public static class ClipperJobScript
                 OpeningMotionDurationSeconds = item.OpeningMotionDurationSeconds ?? 2.0,
                 IsSelected = item.Selected,
                 Hook = item.Hook,
+                FlowPrompt = item.FlowPrompt ?? string.Empty,
                 Reason = item.Reason,
                 Caption = item.Caption,
                 Hashtags = string.Join(" ", item.Hashtags),
                 YouTubeTitle = item.YouTubeTitle,
-                YouTubeDescription = item.YouTubeDescription
+                YouTubeDescription = item.YouTubeDescription,
+                SourceUrl = manifest.Sources.FirstOrDefault(s => string.Equals(s.SourceId, item.SourceId, StringComparison.OrdinalIgnoreCase))?.Url ?? manifest.Source.Url,
+                SourceTitle = manifest.Sources.FirstOrDefault(s => string.Equals(s.SourceId, item.SourceId, StringComparison.OrdinalIgnoreCase))?.Title ?? manifest.Source.Title
             });
         }
 
         for (var i = 0; i < clips.Count; i++)
             for (var j = i + 1; j < clips.Count; j++)
-                if (clips[i].Start < clips[j].End && clips[j].Start < clips[i].End)
+                if (string.Equals(clips[i].SourceUrl, clips[j].SourceUrl, StringComparison.OrdinalIgnoreCase) &&
+                    clips[i].Start < clips[j].End && clips[j].Start < clips[i].End)
                     throw new InvalidOperationException($"Candidates {clips[i].Name} and {clips[j].Name} overlap.");
 
         return clips;

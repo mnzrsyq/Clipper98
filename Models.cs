@@ -34,6 +34,9 @@ public sealed class ClipCandidate
     public string YouTubeDescription { get; set; } = string.Empty;
     public double? HeroFrameSeconds { get; set; }
     public string ThumbnailHook { get; set; } = string.Empty;
+    public string FlowPrompt { get; set; } = string.Empty;
+    public string SourceUrl { get; set; } = string.Empty;
+    public string SourceTitle { get; set; } = string.Empty;
     public bool EnableOpeningMotion { get; set; }
     public double OpeningMotionDurationSeconds { get; set; } = 2.0;
     public string ThumbnailFontName { get; set; } = "Anton";
@@ -59,6 +62,7 @@ public sealed class ClipperJobManifest
     [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; } = 1;
     [JsonPropertyName("mode")] public string Mode { get; set; } = "short_clips";
     [JsonPropertyName("source")] public ClipperJobSource Source { get; set; } = new();
+    [JsonPropertyName("sources")] public List<ClipperJobSource> Sources { get; set; } = [];
     [JsonPropertyName("requested_candidate_count")] public int RequestedCandidateCount { get; set; } = 5;
     [JsonPropertyName("target_duration_seconds")] public int TargetDurationSeconds { get; set; }
     [JsonPropertyName("condensed_summary")] public string CondensedSummary { get; set; } = string.Empty;
@@ -66,6 +70,7 @@ public sealed class ClipperJobManifest
     [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
     [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
     [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
+    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
     [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
     [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
     [JsonPropertyName("keep_segments")] public List<CondensedSegment> KeepSegments { get; set; } = [];
@@ -75,6 +80,7 @@ public sealed class ClipperJobManifest
 
 public sealed class ClipperJobSource
 {
+    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
     [JsonPropertyName("platform")] public string Platform { get; set; } = "youtube";
     [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
     [JsonPropertyName("video_id")] public string VideoId { get; set; } = string.Empty;
@@ -92,10 +98,12 @@ public sealed class ClipperJobConstraints
 public sealed class ClipperJobClip
 {
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
+    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
     [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
     [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
     [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
     [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
+    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
     [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
     [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
     [JsonPropertyName("selected")] public bool Selected { get; set; } = true;
@@ -115,10 +123,13 @@ public sealed class RenderJobRequest
     [JsonPropertyName("segments")] public List<CondensedSegment> Segments { get; set; } = [];
     [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
     [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
+    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
     [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
     [JsonPropertyName("enable_opening_motion")] public bool EnableOpeningMotion { get; set; }
     [JsonPropertyName("opening_motion_duration_seconds")] public double OpeningMotionDurationSeconds { get; set; } = 2.0;
     [JsonPropertyName("use_narration")] public bool UseNarration { get; set; }
+    [JsonPropertyName("use_google_flow_intro")] public bool UseGoogleFlowIntro { get; set; }
+    [JsonPropertyName("google_flow_asset_path")] public string? GoogleFlowAssetPath { get; set; }
     [JsonPropertyName("tts_options")] public TtsOptions TtsOptions { get; set; } = new();
     [JsonPropertyName("use_subtitles")] public bool UseSubtitles { get; set; } = true;
     [JsonPropertyName("preserve_source_aspect_ratio")] public bool PreserveSourceAspectRatio { get; set; }
@@ -180,6 +191,7 @@ public sealed class AppSettings
     public int OriginalVolumePercent { get; set; } = 55;
     public int TtsPitchCents { get; set; }
     public bool NightMode { get; set; }
+    public string RenderPerformance { get; set; } = "gpu_auto";
     public bool EnableOpeningMotion { get; set; }
     public double OpeningMotionDurationSeconds { get; set; } = 2.0;
     public string ThumbnailFontName { get; set; } = "Anton";

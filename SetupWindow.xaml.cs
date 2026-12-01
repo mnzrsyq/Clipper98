@@ -16,6 +16,16 @@ public partial class SetupWindow : Window
         _missingComponents = missingComponents;
         _settings = settings;
         NightModeCheckBox.IsChecked = settings.NightMode;
+        var perf = string.IsNullOrWhiteSpace(settings.RenderPerformance) ? "gpu_auto" : settings.RenderPerformance;
+        foreach (System.Windows.Controls.ComboBoxItem item in RenderPerformanceBox.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), perf, StringComparison.OrdinalIgnoreCase))
+            {
+                RenderPerformanceBox.SelectedItem = item;
+                break;
+            }
+        }
+        if (RenderPerformanceBox.SelectedItem is null) RenderPerformanceBox.SelectedIndex = 0;
         _themeReady = true;
         ChecksBox.Text = report;
         DownloadMissingButton.Content = missingComponents.Count == 0
@@ -34,6 +44,16 @@ public partial class SetupWindow : Window
         _settings.NightMode = NightModeCheckBox.IsChecked == true;
         SettingsStore.Save(_settings);
         ThemeManager.Apply(_settings.NightMode);
+    }
+
+    private void RenderPerformance_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!_themeReady) return;
+        if (RenderPerformanceBox.SelectedItem is System.Windows.Controls.ComboBoxItem item && item.Tag is string tag)
+        {
+            _settings.RenderPerformance = tag;
+            SettingsStore.Save(_settings);
+        }
     }
 
     private async void DownloadMissingButton_Click(object sender, RoutedEventArgs e)

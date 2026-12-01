@@ -19,34 +19,34 @@
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
           <ToggleButton x:Name="EditorModeButton" Style="{StaticResource ModeIconButtonStyle}" IsChecked="True" Click="WorkspaceMode_Click"
                         ToolTip="Editor" AutomationProperties.Name="Editor">
-            <Image Source="{StaticResource ClapperboardIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
+            <StackPanel Orientation="Horizontal" Margin="4,0">
+              <Image Source="{StaticResource ClapperboardIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+              <TextBlock Text="EDITOR" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
+          </ToggleButton>
+          <ToggleButton x:Name="ThumbnailModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
+                        ToolTip="Thumbnail" AutomationProperties.Name="Thumbnail" Margin="4,0,0,0">
+            <StackPanel Orientation="Horizontal" Margin="4,0">
+              <Image Source="{StaticResource PolaroidIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+              <TextBlock Text="THUMBNAIL" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
           </ToggleButton>
           <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
-                        ToolTip="YouTube" AutomationProperties.Name="YouTube">
-            <Image Source="{StaticResource YouTubeIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
+                        ToolTip="Publisher" AutomationProperties.Name="Publisher" Margin="4,0,0,0">
+            <StackPanel Orientation="Horizontal" Margin="4,0">
+              <Image Source="{StaticResource YouTubeIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+              <TextBlock Text="PUBLISHER" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
+            </StackPanel>
           </ToggleButton>
         </StackPanel>
         <Button x:Name="SetupButton" Content="SETUP" Width="78" Height="24" Padding="3,1" HorizontalAlignment="Right" Click="SetupButton_Click" />
       </Grid>
     </Border>
 
-    <Border x:Name="EditorSourcePanel" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource WindowBrush}" Padding="10" Margin="0,0,0,8">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="150" />
-        </Grid.ColumnDefinitions>
-        <Grid Grid.Column="0" Margin="0,0,10,0">
-          <StackPanel>
-            <TextBlock Text="SOURCE URL" FontWeight="Bold" Margin="0,0,0,3" />
-            <TextBox x:Name="UrlBox" ToolTip="Paste a public YouTube URL here." TextChanged="UrlBox_TextChanged" />
-          </StackPanel>
-        </Grid>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <Button x:Name="CopyPromptButton" Content="COPY GEMINI PROMPT" Height="26" Margin="0,1" Padding="3,1" Click="CopyPromptButton_Click" />
-          <Button x:Name="ImportScriptButton" Content="IMPORT .PY" Height="26" Margin="0,1" Padding="3,1" Click="ImportScriptButton_Click" />
-        </StackPanel>
-      </Grid>
+    <Border x:Name="EditorSourcePanel" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource WindowBrush}" Padding="8" Margin="0,0,0,8">
+      <DockPanel LastChildFill="False">
+        <Button x:Name="ImportScriptButton" Content="IMPORT .PY" Height="28" Width="140" Padding="6,2" Click="ImportScriptButton_Click" />
+      </DockPanel>
     </Border>
 
     <Grid Grid.Row="2">
@@ -71,13 +71,7 @@
               <ComboBoxItem Content="Short Clips" Tag="short_clips" />
               <ComboBoxItem Content="Condense Video" Tag="condense" />
             </ComboBox>
-            <StackPanel x:Name="ShortClipOptionsPanel" Margin="0,8,0,0">
-              <TextBlock Text="CLIP COUNT" FontWeight="Bold" Margin="0,0,0,4" />
-              <DockPanel LastChildFill="False">
-                <TextBox x:Name="CandidateCountBox" Text="5" Width="48" VerticalContentAlignment="Center" />
-                <Button Content="ADD TIMESTAMP" Margin="8,0,0,0" Padding="6,2" Click="AddTimestampButton_Click" />
-              </DockPanel>
-            </StackPanel>
+            <StackPanel x:Name="ShortClipOptionsPanel" Margin="0,8,0,0" Visibility="Collapsed" />
             <StackPanel x:Name="CondensedOptionsPanel" Margin="0,8,0,0" Visibility="Collapsed">
               <TextBlock Text="OUTPUT DURATION" FontWeight="Bold" Margin="0,0,0,4" />
               <ComboBox x:Name="TargetDurationBox" SelectedIndex="0">
@@ -91,42 +85,7 @@
                 <ComboBoxItem Content="Match source" Tag="source" />
                 <ComboBoxItem Content="Vertical 9:16 · 4:5 content" Tag="portrait" />
               </ComboBox>
-              <CheckBox x:Name="CondensedNarrationCheckBox" Content="Add voice-over narration" IsChecked="False" Margin="0,5,0,0" Checked="NarrationEnabled_Changed" Unchecked="NarrationEnabled_Changed" />
-              <Expander x:Name="NarrationSettingsExpander" Header="VOICE SETTINGS" IsExpanded="False" Margin="0,4,0,0">
-                <StackPanel x:Name="NarrationSettingsPanel" Margin="4,4,0,0" IsEnabled="False">
-                  <TextBlock Text="TEXT-TO-SPEECH ENGINE" FontWeight="Bold" Margin="0,0,0,3" />
-                  <ComboBox x:Name="TtsProviderBox" SelectionChanged="TtsProvider_Changed" SelectedIndex="0">
-                    <ComboBoxItem Content="Online · Edge TTS" Tag="edge" />
-                    <ComboBoxItem Content="Online · Fish Audio S2.1 Pro Free" Tag="fish" />
-                  </ComboBox>
-                  <TextBlock x:Name="FishApiKeyLabel" Text="FISH AUDIO API KEY" FontWeight="Bold" Margin="0,7,0,3" />
-                  <PasswordBox x:Name="FishApiKeyBox" PasswordChanged="FishApiKey_Changed" ToolTip="API key disimpan terenkripsi di PC ini." />
-                  <TextBlock Text="The key is encrypted on this PC. Manage it from your Fish Audio account." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                  <TextBlock Text="VOICE" FontWeight="Bold" Margin="0,7,0,3" />
-                  <ComboBox x:Name="TtsVoiceBox" SelectionChanged="TtsControl_Changed" />
-                  <DockPanel Margin="0,7,0,0">
-                    <TextBlock Text="SPEECH RATE" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TtsRateLabel" Text="Normal" HorizontalAlignment="Right" />
-                  </DockPanel>
-                  <Slider x:Name="TtsRateSlider" Minimum="-30" Maximum="30" Value="0" TickFrequency="5" ValueChanged="TtsControl_Changed" ToolTip="Adjust narration speed without changing video playback." />
-                  <DockPanel Margin="0,4,0,0">
-                    <TextBlock Text="NARRATION VOLUME" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TtsVolumeLabel" Text="100%" HorizontalAlignment="Right" />
-                  </DockPanel>
-                  <Slider x:Name="TtsVolumeSlider" Minimum="0" Maximum="150" Value="100" TickFrequency="10" ValueChanged="TtsControl_Changed" />
-                  <DockPanel Margin="0,4,0,0">
-                    <TextBlock Text="SOURCE AUDIO" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock x:Name="OriginalVolumeLabel" Text="55%" HorizontalAlignment="Right" />
-                  </DockPanel>
-                  <Slider x:Name="OriginalVolumeSlider" Minimum="0" Maximum="150" Value="55" TickFrequency="10" ValueChanged="TtsControl_Changed" ToolTip="Adjust the source audio level under the narration." />
-                  <DockPanel Margin="0,4,0,0">
-                    <TextBlock Text="PITCH" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TtsPitchLabel" Text="0" HorizontalAlignment="Right" />
-                  </DockPanel>
-                  <Slider x:Name="TtsPitchSlider" Minimum="-300" Maximum="300" Value="0" TickFrequency="50" ValueChanged="TtsControl_Changed" ToolTip="Adjust voice pitch. Zero keeps the original pitch." />
-                  <TextBlock Text="Fish Audio and Edge TTS require an internet connection." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                </StackPanel>
-              </Expander>
+              <CheckBox x:Name="CondensedNarrationCheckBox" Content="Add voice-over narration (configure in Thumbnail tab)" IsChecked="False" Margin="0,5,0,0" Checked="NarrationEnabled_Changed" Unchecked="NarrationEnabled_Changed" />
             </StackPanel>
           </StackPanel>
         </Border>
@@ -170,18 +129,7 @@
             </ListView>
           </Grid>
         </GroupBox>
-        <StackPanel x:Name="EditorClipDetailsPanel" Grid.Row="2" Margin="0,7,0,0">
-          <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto">
-          <TextBlock x:Name="ClipDetail" Text="Import a manifest created by @clipper to view its candidates." TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" />
-          </ScrollViewer>
-          <DockPanel x:Name="TimestampEditPanel" Margin="0,6,0,0">
-            <TextBlock Text="START" VerticalAlignment="Center" Margin="0,0,4,0" />
-            <TextBox x:Name="StartTimeBox" Width="70" ToolTip="HH:MM:SS" Text="00:00:00" />
-            <TextBlock Text="END" VerticalAlignment="Center" Margin="7,0,4,0" />
-            <TextBox x:Name="EndTimeBox" Width="70" ToolTip="HH:MM:SS" Text="00:00:30" />
-            <Button Content="UPDATE TIMESTAMP" Margin="6,0,0,0" Padding="6,2" Click="UpdateTimestampButton_Click" />
-          </DockPanel>
-        </StackPanel>
+        <StackPanel x:Name="EditorClipDetailsPanel" Grid.Row="2" Margin="0,7,0,0" Visibility="Collapsed" />
       </Grid>
 
       <GroupBox x:Name="EditorPreviewGroup" Grid.Column="2" Header="PREVIEW  |  9:16" Background="#202124" Foreground="#E8EAED">
@@ -199,21 +147,17 @@
                 </Border>
                 <Image x:Name="PreviewFullFrame" Width="270" Height="480" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False" />
                 <Image x:Name="PreviewFrame" Width="270" Height="480" Stretch="Fill" IsHitTestVisible="False" />
-                <StackPanel x:Name="PreviewHookBadge" Canvas.Top="70" Canvas.Left="15" Width="240" Visibility="Collapsed" IsHitTestVisible="False">
-                  <Border x:Name="PreviewHookPillBorder" Background="#C01018" CornerRadius="12" Padding="10,3" HorizontalAlignment="Center" Margin="0,0,0,3">
-                    <TextBlock x:Name="PreviewHookLine1" Text="HOOK TITLE" Foreground="#FFFFFF" FontFamily="Segoe UI" FontWeight="Bold" FontSize="11" TextAlignment="Center" />
-                  </Border>
-                  <TextBlock x:Name="PreviewHookLine2" Text="PUNCH HOOK" Foreground="#FFFA00" FontFamily="Segoe UI" FontWeight="Black" FontSize="16" TextAlignment="Center" TextWrapping="Wrap">
-                    <TextBlock.Effect>
-                      <DropShadowEffect Color="#000000" BlurRadius="4" ShadowDepth="2" Direction="315" Opacity="0.95" />
-                    </TextBlock.Effect>
-                  </TextBlock>
-                </StackPanel>
                 <local:CaptionPreviewElement x:Name="PreviewCaption" Canvas.Left="20" Width="230" Height="480" IsHitTestVisible="False" />
               </Canvas>
             </Border>
           </Viewbox>
-          <TextBlock Grid.Row="1" Text="The static thumbnail shows framing only. The rendered clip uses the source video." Foreground="#AEB4BC" FontSize="10" TextWrapping="Wrap" Margin="2,5,2,0" />
+          <StackPanel Grid.Row="1" Margin="2,6,2,0">
+            <DockPanel LastChildFill="True">
+              <TextBlock x:Name="PreviewScrubberTimeText" DockPanel.Dock="Right" Text="00:00 / 00:00" Foreground="#AEB4BC" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" />
+              <Slider x:Name="PreviewScrubberSlider" Minimum="0" Maximum="30" Value="0" IsMoveToPointEnabled="True" ValueChanged="PreviewScrubberSlider_ValueChanged" ToolTip="Scrub through the clip timeline." />
+            </DockPanel>
+            <TextBlock Text="Preview shows real-time framing and subtitle placement." Foreground="#AEB4BC" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" />
+          </StackPanel>
         </Grid>
       </GroupBox>
 
@@ -223,24 +167,15 @@
             <CheckBox x:Name="ShortClipSubtitleCheckBox" Content="Show subtitles on short clips" IsChecked="True" Margin="0,0,0,8" Visibility="Collapsed" Checked="ShortClipSubtitle_Changed" Unchecked="ShortClipSubtitle_Changed" />
             <CheckBox x:Name="CondensedSubtitleCheckBox" Content="Show subtitles on condensed videos" IsChecked="False" Margin="0,0,0,8" Visibility="Collapsed" Checked="CondensedSubtitle_Changed" Unchecked="CondensedSubtitle_Changed" />
             <StackPanel x:Name="SubtitleSettingsPanel">
-            <TextBlock Text="TRANSCRIPT SOURCE" FontWeight="Bold" Margin="0,0,0,3" />
-            <ComboBox x:Name="SubtitleSourceBox" SelectionChanged="SubtitleSourceBox_SelectionChanged" SelectedIndex="0" ToolTip="Choose YouTube subtitles or transcribe again with Whisper.">
-              <ComboBoxItem Content="Automatic · YouTube subtitles" Tag="auto" />
-              <ComboBoxItem Content="Whisper · transcribe again" Tag="whisper" />
-            </ComboBox>
-            <TextBlock Text="LANGUAGE" FontWeight="Bold" Margin="0,10,0,3" />
-            <ComboBox x:Name="LanguageBox" SelectedIndex="1" ToolTip="Language for YouTube subtitles and Whisper transcription.">
+            <TextBlock Text="LANGUAGE" FontWeight="Bold" Margin="0,2,0,3" />
+            <ComboBox x:Name="LanguageBox" SelectedIndex="1" ToolTip="Language for Whisper transcription.">
               <ComboBoxItem Content="Automatic" Tag="auto" />
               <ComboBoxItem Content="Indonesian" Tag="id" />
               <ComboBoxItem Content="English" Tag="en" />
             </ComboBox>
             <Separator Margin="0,12,0,8" />
-            <TextBlock Text="PRESET" FontWeight="Bold" Margin="0,0,0,3" />
-            <ComboBox x:Name="PresetBox" SelectionChanged="PresetBox_SelectionChanged" SelectedIndex="0">
-              <ComboBoxItem Content="Bold Pop - balanced" />
-              <ComboBoxItem Content="Clean White" />
-              <ComboBoxItem Content="Yellow Focus" />
-            </ComboBox>
+            <TextBlock Text="CUSTOM PRESET" FontWeight="Bold" Margin="0,0,0,3" />
+            <ComboBox x:Name="PresetBox" SelectionChanged="PresetBox_SelectionChanged" />
             <TextBlock Text="SAVE CURRENT PRESET" FontWeight="Bold" Margin="0,7,0,3" />
             <DockPanel LastChildFill="True">
               <Button x:Name="DeletePresetButton" DockPanel.Dock="Right" Content="DELETE" Padding="5,2" Margin="5,0,0,0" IsEnabled="False" Click="DeletePresetButton_Click" />
@@ -248,10 +183,7 @@
               <TextBox x:Name="PresetNameBox" ToolTip="Subtitle preset name." />
             </DockPanel>
             <TextBlock Text="FONT" FontWeight="Bold" Margin="0,9,0,3" />
-            <DockPanel LastChildFill="True">
-              <Button x:Name="ImportFontButton" DockPanel.Dock="Right" Content="IMPORT FONT" Margin="6,0,0,0" Padding="6,2" Click="ImportFontButton_Click" ToolTip="Copy a .ttf or .otf file to this Windows account's Clipper 98 fonts folder." />
-              <ComboBox x:Name="FontBox" DisplayMemberPath="DisplayName" IsTextSearchEnabled="True" SelectionChanged="FontBox_SelectionChanged" />
-            </DockPanel>
+            <ComboBox x:Name="FontBox" DisplayMemberPath="DisplayName" IsTextSearchEnabled="True" SelectionChanged="FontBox_SelectionChanged" />
             <TextBlock Text="FONT STYLE" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="FontStyleBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
               <ComboBoxItem Content="Regular" Tag="regular" />
@@ -271,7 +203,7 @@
               <TextBlock Text="SIZE" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="FontSizeLabel" Text="100 px" HorizontalAlignment="Right" />
             </DockPanel>
-            <Slider x:Name="FontSizeSlider" Minimum="80" Maximum="120" Value="100" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <Slider x:Name="FontSizeSlider" Minimum="80" Maximum="120" Value="100" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
             <TextBlock Text="TEXT COLOR" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="TextColorBox" SelectionChanged="ColorChoice_Changed" SelectedIndex="0">
               <ComboBoxItem Content="White" Tag="White" /><ComboBoxItem Content="Yellow" Tag="Yellow" /><ComboBoxItem Content="Pink" Tag="Pink" /><ComboBoxItem Content="Red" Tag="Red" /><ComboBoxItem Content="Custom HEX" Tag="custom" />
@@ -284,7 +216,7 @@
             <TextBox x:Name="HighlightColorHexBox" Text="#FFD329" Margin="0,3,0,0" ToolTip="Enter a highlight color in #RRGGBB format." TextChanged="ColorHex_TextChanged" />
             <TextBlock Text="HIGHLIGHT STYLE" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="HighlightModeBox" SelectionChanged="StyleControl_Changed" SelectedIndex="0">
-              <ComboBoxItem Content="Change text color" Tag="color" /><ComboBoxItem Content="Box behind the word" Tag="box" />
+              <ComboBoxItem Content="Active Word Color" Tag="color" /><ComboBoxItem Content="Active Word Box" Tag="box" />
             </ComboBox>
             <TextBlock Text="OUTLINE" FontWeight="Bold" Margin="0,7,0,3" />
             <Slider x:Name="OutlineSlider" Minimum="1" Maximum="10" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
@@ -293,7 +225,11 @@
               <TextBlock x:Name="LetterSpacingLabel" Text="0 px" HorizontalAlignment="Right" />
             </DockPanel>
             <Slider x:Name="LetterSpacingSlider" Minimum="-5" Maximum="12" Value="0" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Space between characters in the rendered video." />
-            <CheckBox x:Name="HighlightBox" Content="Highlight the spoken word" IsChecked="True" Margin="0,5,0,0" Checked="StyleControl_Changed" Unchecked="StyleControl_Changed" />
+            <TextBlock Text="ANIMATION STYLE" FontWeight="Bold" Margin="0,7,0,3" />
+            <ComboBox x:Name="AnimationStyleBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
+              <ComboBoxItem Content="None" Tag="none" />
+              <ComboBoxItem Content="Word Highlight" Tag="highlight" />
+            </ComboBox>
 
             <TextBlock Text="LINE COUNT" FontWeight="Bold" Margin="0,10,0,3" />
             <ComboBox x:Name="MaxLinesBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
@@ -303,12 +239,12 @@
               <TextBlock Text="LINE SPACING" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="LineSpacingLabel" Text="10 px" HorizontalAlignment="Right" />
             </DockPanel>
-            <Slider x:Name="LineSpacingSlider" Minimum="0" Maximum="60" Value="10" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Additional space between subtitle lines in output pixels." />
+            <Slider x:Name="LineSpacingSlider" Minimum="0" Maximum="60" Value="10" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Additional space between subtitle lines in output pixels." />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="VERTICAL POSITION" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock x:Name="PositionYLabel" Text="1420 / 1920 px" HorizontalAlignment="Right" />
             </DockPanel>
-            <Slider x:Name="PositionYSlider" Minimum="300" Maximum="1780" Value="1420" TickFrequency="40" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <Slider x:Name="PositionYSlider" Minimum="300" Maximum="1780" Value="1420" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
             </StackPanel>
 
             <Separator Margin="0,11,0,8" />
@@ -322,63 +258,98 @@
             </DockPanel>
             <TextBlock x:Name="FramePathText" Text="No frame selected" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0" />
 
-            <Separator Margin="0,12,0,8" />
-            <Expander x:Name="ThumbnailExpander" Header="THUMBNAIL &amp; OPENING HOOK" IsExpanded="True">
-              <StackPanel Margin="2,6,2,2">
-                <TextBlock Text="Thumbnail 9:16 statis wajib dibuat untuk setiap klip/video. Opening Motion Composite (animasi 1-4s) bersifat opsional." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6" />
-                <TextBlock Text="THUMBNAIL HOOK (2-4 KATA ALL CAPS)" FontWeight="Bold" Margin="0,2,0,3" />
-                <TextBox x:Name="ThumbnailHookBox" TextChanged="ThumbnailHook_TextChanged" LostFocus="ThumbnailHook_LostFocus" ToolTip="Contoh: ROASTING SAIFUL GOSONG" />
-                <DockPanel Margin="0,8,0,4">
-                  <TextBlock Text="HERO FRAME (TIMESTAMP)" FontWeight="Bold" VerticalAlignment="Center" ToolTip="Format HH:MM:SS atau detik" />
-                  <TextBox x:Name="HeroFrameTimeBox" Width="80" HorizontalAlignment="Right" TextChanged="HeroFrame_TextChanged" LostFocus="HeroFrame_LostFocus" ToolTip="Format HH:MM:SS atau detik" />
-                </DockPanel>
-                <TextBlock Text="FONT COVER THUMBNAIL" FontWeight="Bold" Margin="0,6,0,3" />
-                <ComboBox x:Name="ThumbnailFontBox" SelectionChanged="ThumbnailFontBox_SelectionChanged" ToolTip="Pilih font teks cover thumbnail (Anton sangat direkomendasikan untuk viral Shorts)">
-                  <ComboBoxItem Content="Anton (Rekomendasi Viral Shorts)" Tag="Anton" IsSelected="True" />
-                  <ComboBoxItem Content="Lilita One (Tebal &amp; Catchy)" Tag="Lilita One" />
-                  <ComboBoxItem Content="Bebas Neue (Modern Condensed)" Tag="Bebas Neue" />
-                  <ComboBoxItem Content="Montserrat Black (Clean Modern)" Tag="Montserrat" />
-                  <ComboBoxItem Content="Segoe UI Black (Classic Windows)" Tag="Segoe UI Black" />
-                </ComboBox>
-                <DockPanel Margin="0,8,0,2">
-                  <CheckBox x:Name="OpeningMotionCheckBox" Content="Opening Video Motion Composite" VerticalAlignment="Center" Checked="OpeningMotion_Changed" Unchecked="OpeningMotion_Changed" ToolTip="Tambahkan animasi motion pop-in hook di awal video klip" />
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="Durasi:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                    <ComboBox x:Name="OpeningMotionDurationBox" Width="68" Height="26" MinHeight="22" SelectionChanged="OpeningMotionDuration_Changed" ToolTip="Durasi animasi opening motion hook (default 2.0s, mengikuti last setting)">
-                      <ComboBoxItem Content="1.5s" Tag="1.5" />
-                      <ComboBoxItem Content="2.0s" Tag="2.0" IsSelected="True" />
-                      <ComboBoxItem Content="2.5s" Tag="2.5" />
-                      <ComboBoxItem Content="3.0s" Tag="3.0" />
-                      <ComboBoxItem Content="4.0s" Tag="4.0" />
-                    </ComboBox>
-                  </StackPanel>
-                </DockPanel>
-                <TextBlock Text="Jika aktif, cover thumbnail statis diekstrak dari puncak animasi Video Motion Composite. Jika mati, diambil dari hero frame video asli." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="18,0,0,6" />
-              </StackPanel>
-            </Expander>
-
-            <Separator Margin="0,12,0,8" />
-            <Expander x:Name="YouTubeMetadataExpander" Header="YOUTUBE METADATA" IsExpanded="True">
-              <StackPanel Margin="2,6,2,2">
-                <TextBlock Text="Gemini metadata is prefilled for each clip. Edit it here before adding the rendered video to the publication queue." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,5" />
-                <TextBlock Text="TITLE" FontWeight="Bold" />
-                <DockPanel Margin="0,3,0,2">
-                  <TextBlock x:Name="YouTubeTitleCountText" DockPanel.Dock="Right" Text="0 / 100" VerticalAlignment="Center" Margin="6,0,0,0" />
-                  <TextBox x:Name="YouTubeTitleBox" TextChanged="UploadMetadata_TextChanged" LostFocus="UploadMetadata_LostFocus" />
-                </DockPanel>
-                <Button x:Name="CopyYouTubeTitleButton" Content="COPY TITLE" HorizontalAlignment="Right" Padding="8,3" Click="CopyYouTubeTitleButton_Click" />
-
-                <TextBlock Text="DESCRIPTION + HASHTAGS" FontWeight="Bold" Margin="0,9,0,0" />
-                <TextBlock Text="Hashtags on the final line are included in the copied description." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,2,0,3" />
-                <TextBox x:Name="YouTubeDescriptionBox" MinHeight="120" MaxHeight="220" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" TextChanged="UploadMetadata_TextChanged" LostFocus="UploadMetadata_LostFocus" />
-                <DockPanel Margin="0,3,0,0">
-                  <Button x:Name="CopyYouTubeDescriptionButton" DockPanel.Dock="Right" Content="COPY DESCRIPTION" Padding="8,3" Click="CopyYouTubeDescriptionButton_Click" />
-                  <TextBlock x:Name="YouTubeDescriptionCountText" Text="0 / 5000" VerticalAlignment="Center" />
-                </DockPanel>
-              </StackPanel>
-            </Expander>
           </StackPanel>
         </ScrollViewer>
+      </GroupBox>
+
+      <GroupBox x:Name="ThumbnailWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="THUMBNAIL" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">
+        <Grid Margin="4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.15*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="1*" />
+          </Grid.ColumnDefinitions>
+
+          <GroupBox Grid.Column="0" Header="SELECTED CLIPS" Background="{DynamicResource WindowBrush}">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <ListBox x:Name="ThumbnailClipList" Grid.Row="0" SelectionMode="Extended" SelectionChanged="ThumbnailClipList_SelectionChanged" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}" BorderBrush="{DynamicResource BorderBrush}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="2,3">
+                      <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                        <TextBlock Text="{Binding TimeRange}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
+                <Button x:Name="ThumbnailRemoveSelectedButton" Content="REMOVE SELECTED" Padding="10,4" Click="ThumbnailRemoveSelected_Click" />
+                <Button x:Name="ThumbnailClearAllButton" Content="CLEAR ALL" Padding="10,4" Margin="8,0,0,0" Click="ThumbnailClearAll_Click" />
+              </StackPanel>
+            </Grid>
+          </GroupBox>
+
+          <GroupBox Grid.Column="2" Header="GOOGLE FLOW &amp; OPENING VIDEO" Background="{DynamicResource WindowBrush}">
+            <StackPanel Margin="6">
+              <TextBlock Text="FLOW PROMPT" FontWeight="Bold" Margin="0,0,0,4" />
+              <TextBox x:Name="GoogleFlowPromptBox" MinHeight="80" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6" ToolTip="Flow prompt from the imported .py manifest for the selected clip." />
+              <Button x:Name="CopyFlowPromptButton" Content="COPY FLOW PROMPT" HorizontalAlignment="Right" Padding="12,4" Margin="0,0,0,12" Click="CopyFlowPrompt_Click" />
+              <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" />
+
+              <TextBlock Text="Google Flow assets downloaded into the output folder are detected automatically." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video as opening intro (optional)" IsChecked="False" Margin="0,0,0,10" />
+              <TextBlock Text="DETECTED ASSET" FontWeight="Bold" Margin="0,0,0,4" />
+              <TextBox x:Name="GoogleFlowAssetPathBox" IsReadOnly="True" Margin="0,0,0,8" />
+              <StackPanel Orientation="Horizontal">
+                <Button x:Name="RefreshGoogleFlowButton" Content="REFRESH" Padding="10,4" Click="RefreshGoogleFlow_Click" />
+                <Button x:Name="BrowseGoogleFlowButton" Content="BROWSE" Padding="10,4" Margin="8,0,0,0" Click="BrowseGoogleFlow_Click" />
+              </StackPanel>
+              <TextBlock x:Name="GoogleFlowStatusText" Text="No Google Flow asset detected in output folder." Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
+              <Expander x:Name="NarrationSettingsExpander" Header="VOICE-OVER (VO) SETTINGS" IsExpanded="True" Margin="0,12,0,0">
+                <StackPanel x:Name="NarrationSettingsPanel" Margin="4,6,0,0">
+                  <TextBlock Text="TEXT-TO-SPEECH ENGINE" FontWeight="Bold" Margin="0,0,0,3" />
+                  <ComboBox x:Name="TtsProviderBox" SelectionChanged="TtsProvider_Changed" SelectedIndex="0">
+                    <ComboBoxItem Content="Online · Edge TTS" Tag="edge" />
+                    <ComboBoxItem Content="Online · Fish Audio S2.1 Pro Free" Tag="fish" />
+                  </ComboBox>
+                  <TextBlock x:Name="FishApiKeyLabel" Text="FISH AUDIO API KEY" FontWeight="Bold" Margin="0,7,0,3" />
+                  <PasswordBox x:Name="FishApiKeyBox" PasswordChanged="FishApiKey_Changed" ToolTip="API key disimpan terenkripsi di PC ini." />
+                  <TextBlock Text="The key is encrypted on this PC. Manage it from your Fish Audio account." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                  <TextBlock Text="VOICE" FontWeight="Bold" Margin="0,7,0,3" />
+                  <ComboBox x:Name="TtsVoiceBox" SelectionChanged="TtsControl_Changed" />
+                  <DockPanel Margin="0,7,0,0">
+                    <TextBlock Text="SPEECH RATE" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TtsRateLabel" Text="Normal" HorizontalAlignment="Right" />
+                  </DockPanel>
+                  <Slider x:Name="TtsRateSlider" Minimum="-30" Maximum="30" Value="0" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="TtsControl_Changed" ToolTip="Adjust narration speed without changing video playback." />
+                  <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="NARRATION VOLUME" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TtsVolumeLabel" Text="100%" HorizontalAlignment="Right" />
+                  </DockPanel>
+                  <Slider x:Name="TtsVolumeSlider" Minimum="0" Maximum="150" Value="100" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="TtsControl_Changed" />
+                  <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="SOURCE AUDIO" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="OriginalVolumeLabel" Text="55%" HorizontalAlignment="Right" />
+                  </DockPanel>
+                  <Slider x:Name="OriginalVolumeSlider" Minimum="0" Maximum="150" Value="55" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="TtsControl_Changed" ToolTip="Adjust the source audio level under the narration." />
+                  <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="PITCH" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TtsPitchLabel" Text="0" HorizontalAlignment="Right" />
+                  </DockPanel>
+                  <Slider x:Name="TtsPitchSlider" Minimum="-300" Maximum="300" Value="0" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="TtsControl_Changed" ToolTip="Adjust voice pitch. Zero keeps the original pitch." />
+                  <TextBlock Text="Fish Audio and Edge TTS require an internet connection." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                </StackPanel>
+              </Expander>
+            </StackPanel>
+          </GroupBox>
+        </Grid>
       </GroupBox>
 
       <GroupBox x:Name="YouTubeWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="YOUTUBE PUBLISHING" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">
@@ -503,7 +474,7 @@
           </DockPanel>
         </StackPanel>
         <Button x:Name="OpenFolderButton" Grid.Column="1" Content="OPEN FOLDER" Margin="8,17,0,0" Height="32" Click="OpenFolderButton_Click" />
-        <Button x:Name="RenderButton" Grid.Column="2" Content="CREATE CLIP" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="RenderButton_Click" IsEnabled="False" />
+        <Button x:Name="RenderButton" Grid.Column="2" Content="RENDER" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="RenderButton_Click" IsEnabled="False" />
         <Button x:Name="CancelButton" Grid.Column="3" Content="CANCEL" Margin="8,17,0,0" Height="32" Click="CancelButton_Click" IsEnabled="False" />
       </Grid>
     </Border>

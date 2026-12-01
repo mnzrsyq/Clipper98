@@ -63,7 +63,6 @@ public partial class MainWindow : Window
             ?? FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault();
         SetCombo(FontStyleBox, "bold");
         OutputBox.Text = _settings.OutputFolder;
-        SetCombo(SubtitleSourceBox, _settings.SubtitleSource);
         SetCombo(TtsProviderBox, _settings.TtsProvider);
         if (TtsProviderBox.SelectedItem is null) SetCombo(TtsProviderBox, "fish");
         FishApiKeyBox.Password = _settings.FishApiKey;
@@ -77,9 +76,6 @@ public partial class MainWindow : Window
         ShortClipSubtitleCheckBox.IsChecked = _settings.UseShortClipSubtitles;
         LoadSavedSubtitlePresets();
         FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
-        SetCombo(ThumbnailFontBox, string.IsNullOrWhiteSpace(_settings.ThumbnailFontName) ? "Anton" : _settings.ThumbnailFontName);
-        SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
-        OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
         Loaded += (_, _) =>
         {
             _windowReady = true;
@@ -92,7 +88,7 @@ public partial class MainWindow : Window
 
     private void CopyPromptButton_Click(object sender, RoutedEventArgs e)
     {
-        var url = UrlBox.Text.Trim();
+        var url = _manifest?.Source?.Url ?? string.Empty;
         if (!IsYouTubeUrl(url))
         {
             SetStatus("STATUS: Enter a YouTube URL first.", true);
@@ -118,9 +114,7 @@ public partial class MainWindow : Window
                 : $"{url}\ntarget_duration_seconds={seconds} narration={narration}\nRingkas video ini menjadi satu video utuh sekitar {seconds / 60} menit tanpa mempercepat. Jika target merusak alur, pertahankan konteks dan sarankan durasi lebih panjang. Buat narasi VO yang natural hanya jika diminta, sertakan judul dan deskripsi YouTube dengan minimal 5 hashtag relevan potensi viral, serta tentukan hero_frame_seconds dan thumbnail_hook (2-4 kata ALL CAPS).";
         }
 
-        var requested = int.TryParse(CandidateCountBox.Text, out var count) ? Math.Clamp(count, 1, 20) : 5;
-        CandidateCountBox.Text = requested.ToString();
-        return $"{url}\nrequested_candidate_count={requested}\nPilih {requested} kandidat klip pendek yang mandiri. Untuk setiap kandidat, tentukan detik visual terbaik (hero_frame_seconds) dan hook thumbnail (thumbnail_hook 2-4 kata ALL CAPS), serta sertakan judul YouTube maksimal 100 karakter, deskripsi siap tempel, dan minimal 5 hashtag relevan potensi viral.";
+        return $"{url}\nrequested_candidate_count=5";
     }
 
     private bool IsCondensedMode => SelectedText(ProcessingModeBox, "short_clips") == "condense";
@@ -140,14 +134,12 @@ public partial class MainWindow : Window
                 ClipList.ItemsSource = null;
                 UpdateSelectAllCheckBoxState();
                 _scan = null;
-                ClipDetail.Text = "Mode changed. Copy the prompt for this mode, then import the manifest from Gemini.";
                 RenderButton.IsEnabled = false;
             }
         }
         var condensed = IsCondensedMode;
-        ShortClipOptionsPanel.Visibility = condensed ? Visibility.Collapsed : Visibility.Visible;
+        ShortClipOptionsPanel.Visibility = Visibility.Collapsed;
         CondensedOptionsPanel.Visibility = condensed ? Visibility.Visible : Visibility.Collapsed;
-        TimestampEditPanel.Visibility = condensed ? Visibility.Collapsed : Visibility.Visible;
         ClipListGroupBox.Header = condensed ? "CONDENSED VIDEO" : "CLIP CANDIDATES";
         UpdateModeDependentControls();
         UpdatePreview();
@@ -183,7 +175,6 @@ public partial class MainWindow : Window
         CondensedSubtitleCheckBox.Visibility = condensed ? Visibility.Visible : Visibility.Collapsed;
         CondensedSubtitleCheckBox.IsEnabled = _cts is null && condensed;
         SubtitleSettingsPanel.IsEnabled = _cts is null && useSubtitles;
-        SubtitleSourceBox.IsEnabled = _cts is null && !condensed;
         LanguageBox.IsEnabled = _cts is null && useSubtitles;
         var portraitOutput = condensed && SelectedText(CondensedAspectBox, "source") == "portrait";
         FramingHeaderText.Text = condensed ? "CONDENSED VIDEO FRAMING" : "SELECTED CLIP FRAMING";
@@ -197,8 +188,8 @@ public partial class MainWindow : Window
         FrameUploadButton.IsEnabled = _cts is null && !condensed;
         FrameRemoveButton.IsEnabled = _cts is null && !condensed;
         CondensedNarrationCheckBox.IsEnabled = _cts is null && condensed;
-        NarrationSettingsPanel.IsEnabled = _cts is null && condensed && CondensedNarrationCheckBox.IsChecked == true;
-        NarrationSettingsExpander.IsEnabled = _cts is null && condensed && CondensedNarrationCheckBox.IsChecked == true;
+        NarrationSettingsPanel.IsEnabled = _cts is null;
+        NarrationSettingsExpander.IsEnabled = _cts is null;
     }
 
     private void NarrationEnabled_Changed(object sender, RoutedEventArgs e)
@@ -315,8 +306,6 @@ public partial class MainWindow : Window
                     .FirstOrDefault(item => item.Tag?.ToString() == loaded.Manifest.TargetDurationSeconds.ToString())
                     ?? TargetDurationBox.Items.OfType<ComboBoxItem>().FirstOrDefault();
             }
-            UrlBox.Text = loaded.Manifest.Source.Url;
-            CandidateCountBox.Text = loaded.Manifest.RequestedCandidateCount.ToString();
             _scan = new ScanResult
             {
                 Title = string.IsNullOrWhiteSpace(loaded.Manifest.Source.Title) ? "YouTube video" : loaded.Manifest.Source.Title,
@@ -330,11 +319,8 @@ public partial class MainWindow : Window
             WorkProgress.Value = 100;
             SetStatus(loaded.Manifest.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase)
                 ? $"STATUS: condensed video loaded; {_clips[0].KeptSegments.Count} segments will be joined."
-                : $"STATUS: {_clips.Count} candidates loaded from Gemini.");
-            ClipDetail.Text = loaded.Manifest.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase)
-                ? BuildCondensedDetail(_clips[0])
-                : $"File: {Path.GetFileName(dialog.FileName)}\nTitle: {_scan.Title}\nTimestamp edits made here will be saved to the manifest.";
-            WriteLog($"Gemini manifest loaded: {dialog.FileName}");
+                : $"STATUS: {_clips.Count} candidates loaded.");
+            WriteLog($"Manifest loaded: {dialog.FileName}");
         }
         catch (Exception ex)
         {
@@ -399,7 +385,7 @@ public partial class MainWindow : Window
             SaveManifestEdits();
             var scan = _scan;
             var selected = _clips.Where(c => c.IsSelected).ToList();
-            var url = UrlBox.Text.Trim();
+            var url = _manifest?.Source?.Url ?? string.Empty;
             var language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "id";
             var isCondensed = _manifest?.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase) == true;
             var useSubtitles = isCondensed
@@ -409,7 +395,7 @@ public partial class MainWindow : Window
             if (useNarration && selected.Any(clip => clip.KeptSegments.Count == 0
                     || clip.KeptSegments.Any(segment => string.IsNullOrWhiteSpace(segment.Narration))))
                 throw new InvalidOperationException("The manifest does not include narration for every segment. Copy the Gemini prompt again with narration enabled, then import the updated manifest.");
-            var subtitleSource = isCondensed ? "whisper" : SelectedText(SubtitleSourceBox, "auto");
+            var subtitleSource = "whisper";
             var preserveSourceAspect = isCondensed && SelectedText(CondensedAspectBox, "source") == "source";
             var useFourByFiveFrame = isCondensed && !preserveSourceAspect;
             var framePath = isCondensed ? string.Empty : _settings.FramePngPath;
@@ -534,6 +520,8 @@ public partial class MainWindow : Window
             OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
             UseSubtitles = useSubtitles,
             UseNarration = useNarration,
+            UseGoogleFlowIntro = UseGoogleFlowIntroCheckBox.IsChecked == true,
+            GoogleFlowAssetPath = string.IsNullOrWhiteSpace(GoogleFlowAssetPathBox.Text) ? null : GoogleFlowAssetPathBox.Text.Trim(),
             TtsOptions = ttsOptions,
             PreserveSourceAspectRatio = preserveSourceAspect,
             UseFourByFiveContentFrame = useFourByFiveFrame,
@@ -645,36 +633,20 @@ public partial class MainWindow : Window
         {
             SetUploadMetadataEditor(null);
             RenderButton.IsEnabled = false;
-            TimestampEditPanel.Visibility = IsCondensedMode ? Visibility.Collapsed : Visibility.Visible;
-            _updatingClipControls = true;
-            ThumbnailHookBox.Text = string.Empty;
-            HeroFrameTimeBox.Text = "00:00:00";
-            OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
-            SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
-            SetCombo(ThumbnailFontBox, string.IsNullOrWhiteSpace(_settings.ThumbnailFontName) ? "Anton" : _settings.ThumbnailFontName);
-            _updatingClipControls = false;
             UpdateModeDependentControls();
             UpdatePreview();
             return;
         }
-        SetUploadMetadataEditor(clip);
-        ClipDetail.Text = clip.KeptSegments.Count > 0
-            ? BuildCondensedDetail(clip)
-            : $"{clip.TimeRange}\n{clip.Hook}\n{clip.Reason}" + (string.IsNullOrWhiteSpace(clip.Caption) ? "" : $"\nCaption: {clip.Caption}\n{clip.Hashtags}") + "\nThe clip uses these exact timestamps.";
-        StartTimeBox.Text = TimeSpan.FromSeconds(clip.Start).ToString(@"hh\:mm\:ss");
-        EndTimeBox.Text = TimeSpan.FromSeconds(clip.End).ToString(@"hh\:mm\:ss");
         RenderButton.IsEnabled = _scan is not null;
         _updatingClipControls = true;
         SmartCropBox.IsChecked = !clip.PreserveFullFrame;
-        ThumbnailHookBox.Text = clip.ThumbnailHook ?? string.Empty;
-        var heroSec = clip.HeroFrameSeconds ?? clip.Start;
-        HeroFrameTimeBox.Text = TimeSpan.FromSeconds(heroSec).ToString(@"hh\:mm\:ss");
-        OpeningMotionCheckBox.IsChecked = clip.EnableOpeningMotion;
-        SetCombo(OpeningMotionDurationBox, (clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 2.0).ToString("0.0", Inv) + "s");
-        SetCombo(ThumbnailFontBox, !string.IsNullOrWhiteSpace(clip.ThumbnailFontName) ? clip.ThumbnailFontName : "Anton");
-        TimestampEditPanel.Visibility = clip.KeptSegments.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        PreviewScrubberSlider.Maximum = Math.Max(1, clip.End - clip.Start);
+        PreviewScrubberSlider.Value = 0;
         _updatingClipControls = false;
         UpdatePreview();
+        var clipUrl = !string.IsNullOrWhiteSpace(clip.SourceUrl) ? clip.SourceUrl : _manifest?.Source?.Url ?? string.Empty;
+        var videoId = YouTubeVideoId(clipUrl);
+        if (videoId.Length > 0) _ = LoadYouTubeThumbnailAsync(videoId);
     }
 
     private string BuildCondensedDetail(ClipCandidate clip)
@@ -721,85 +693,8 @@ public partial class MainWindow : Window
         SaveManifestEdits();
     }
 
-    private void UpdateTimestampButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (ClipList.SelectedItem is not ClipCandidate clip || _scan is null) { SetStatus("STATUS: Select a candidate to edit its timestamps.", true); return; }
-        if (!TimeSpan.TryParse(StartTimeBox.Text, out var start) || !TimeSpan.TryParse(EndTimeBox.Text, out var end) || start.TotalSeconds < 0 || end <= start || (_scan.Duration > 0 && end.TotalSeconds > _scan.Duration))
-        { SetStatus("STATUS: Enter valid HH:MM:SS timestamps. The start must come before the end and both must fall within the video.", true); return; }
-        if (_clips.Any(other => !ReferenceEquals(other, clip) && start.TotalSeconds < other.End && other.Start < end.TotalSeconds))
-        { SetStatus("STATUS: These timestamps overlap another candidate.", true); return; }
-        clip.Start = start.TotalSeconds; clip.End = end.TotalSeconds;
-        ClipList.Items.Refresh();
-        SaveManifestEdits();
-        SetStatus("STATUS: Timestamps updated.");
-    }
-
-    private void SetUploadMetadataEditor(ClipCandidate? clip)
-    {
-        _metadataEditingClip = clip;
-        YouTubeTitleBox.Text = clip?.YouTubeTitle ?? string.Empty;
-        YouTubeDescriptionBox.Text = clip?.YouTubeDescription ?? string.Empty;
-        UpdateUploadMetadataCounters();
-    }
-
-    private void CommitUploadMetadata()
-    {
-        if (_metadataEditingClip is null) return;
-        var title = YouTubeTitleBox.Text.Trim();
-        var description = YouTubeDescriptionBox.Text.Trim();
-        if (_metadataEditingClip.YouTubeTitle == title && _metadataEditingClip.YouTubeDescription == description) return;
-        _metadataEditingClip.YouTubeTitle = title;
-        _metadataEditingClip.YouTubeDescription = description;
-        SaveManifestEdits();
-    }
-
-    private void UploadMetadata_TextChanged(object sender, TextChangedEventArgs e) => UpdateUploadMetadataCounters();
-
-    private void UploadMetadata_LostFocus(object sender, RoutedEventArgs e) => CommitUploadMetadata();
-
-    private void UpdateUploadMetadataCounters()
-    {
-        var titleLength = new System.Globalization.StringInfo(YouTubeTitleBox.Text).LengthInTextElements;
-        var descriptionLength = new System.Globalization.StringInfo(YouTubeDescriptionBox.Text).LengthInTextElements;
-        YouTubeTitleCountText.Text = $"{titleLength} / 100";
-        YouTubeTitleCountText.Foreground = titleLength > 100
-            ? (System.Windows.Media.Brush)System.Windows.Application.Current.Resources["ErrorBrush"]
-            : (System.Windows.Media.Brush)System.Windows.Application.Current.Resources["MutedTextBrush"];
-        YouTubeDescriptionCountText.Text = $"{descriptionLength} / 5000";
-        YouTubeDescriptionCountText.Foreground = descriptionLength > 5000
-            ? (System.Windows.Media.Brush)System.Windows.Application.Current.Resources["ErrorBrush"]
-            : (System.Windows.Media.Brush)System.Windows.Application.Current.Resources["MutedTextBrush"];
-        CopyYouTubeTitleButton.IsEnabled = ClipList.SelectedItem is not null && titleLength is > 0 and <= 100;
-        CopyYouTubeDescriptionButton.IsEnabled = ClipList.SelectedItem is not null && descriptionLength is > 0 and <= 5000;
-    }
-
-    private void CopyYouTubeTitleButton_Click(object sender, RoutedEventArgs e)
-    {
-        CommitUploadMetadata();
-        var title = YouTubeTitleBox.Text.Trim();
-        var length = new System.Globalization.StringInfo(title).LengthInTextElements;
-        if (length is 0 or > 100)
-        {
-            SetStatus("STATUS: The title must contain 1 to 100 characters.", true);
-            return;
-        }
-        System.Windows.Clipboard.SetText(title);
-        SetStatus($"STATUS: Title copied ({length}/100 characters).");
-    }
-
-    private void CopyYouTubeDescriptionButton_Click(object sender, RoutedEventArgs e)
-    {
-        CommitUploadMetadata();
-        var description = YouTubeDescriptionBox.Text.Trim();
-        var length = new System.Globalization.StringInfo(description).LengthInTextElements;
-        if (length is 0 or > 5000)
-        {
-            SetStatus("STATUS: The description must contain no more than 5,000 characters.", true);
-            return;
-        }
-        System.Windows.Clipboard.SetText(description);
-        SetStatus($"STATUS: Description and hashtags copied ({length}/5,000 characters).");
-    }
+    private void SetUploadMetadataEditor(ClipCandidate? clip) { }
+    private void CommitUploadMetadata() { }
 
     private void BrowseButton_Click(object sender, RoutedEventArgs e)
     {
@@ -822,31 +717,225 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo { FileName = OutputBox.Text, UseShellExecute = true });
     }
 
+    private enum WorkspaceTab { Editor, Thumbnail, Publisher }
+
     private void WorkspaceMode_Click(object sender, RoutedEventArgs e)
     {
-        SetWorkspaceMode(ReferenceEquals(sender, YouTubeModeButton));
+        var tab = ReferenceEquals(sender, YouTubeModeButton)
+            ? WorkspaceTab.Publisher
+            : ReferenceEquals(sender, ThumbnailModeButton)
+                ? WorkspaceTab.Thumbnail
+                : WorkspaceTab.Editor;
+        SetWorkspaceMode(tab);
     }
 
-    private void SetWorkspaceMode(bool youtubeMode)
+    private void SetWorkspaceMode(WorkspaceTab tab)
     {
-        EditorModeButton.IsChecked = !youtubeMode;
-        YouTubeModeButton.IsChecked = youtubeMode;
-        EditorSourcePanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorOptionsPanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        ClipListGroupBox.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorClipDetailsPanel.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorPreviewGroup.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        EditorStyleGroup.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        YouTubeWorkspacePanel.Visibility = youtubeMode ? Visibility.Visible : Visibility.Collapsed;
-        EditorFooter.Visibility = youtubeMode ? Visibility.Collapsed : Visibility.Visible;
-        UploadFooter.Visibility = youtubeMode ? Visibility.Visible : Visibility.Collapsed;
-        if (youtubeMode)
+        var isEditor = tab == WorkspaceTab.Editor;
+        var isThumbnail = tab == WorkspaceTab.Thumbnail;
+        var isPublisher = tab == WorkspaceTab.Publisher;
+
+        EditorModeButton.IsChecked = isEditor;
+        ThumbnailModeButton.IsChecked = isThumbnail;
+        YouTubeModeButton.IsChecked = isPublisher;
+
+        EditorSourcePanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorOptionsPanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        ClipListGroupBox.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorPreviewGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        EditorStyleGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+
+        ThumbnailWorkspacePanel.Visibility = isThumbnail ? Visibility.Visible : Visibility.Collapsed;
+        YouTubeWorkspacePanel.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
+
+        EditorFooter.Visibility = isPublisher ? Visibility.Collapsed : Visibility.Visible;
+        UploadFooter.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isThumbnail)
         {
-            UploadScheduleGrid.Items.Refresh();
-            UpdateUploadQueueSummary();
-            SetStatus(_uploadItems.Count == 0
-                ? "STATUS: Finished renders will appear in the publication queue."
-                : "STATUS: Select videos to schedule. Finished renders are added automatically.");
+            ThumbnailClipList.ItemsSource = null;
+            ThumbnailClipList.ItemsSource = _clips;
+            if (ThumbnailClipList.SelectedIndex < 0 && _clips.Count > 0)
+                ThumbnailClipList.SelectedIndex = 0;
+            StartDownloadsWatcher();
+            RefreshGoogleFlowAssets();
+        }
+        else
+        {
+            StopDownloadsWatcher();
+            if (isPublisher)
+            {
+                UploadScheduleGrid.Items.Refresh();
+                UpdateUploadQueueSummary();
+                SetStatus(_uploadItems.Count == 0
+                    ? "STATUS: Finished renders will appear in the publication queue."
+                    : "STATUS: Select videos to schedule. Finished renders are added automatically.");
+            }
+        }
+    }
+
+    private void SetWorkspaceMode(bool youtubeMode) =>
+        SetWorkspaceMode(youtubeMode ? WorkspaceTab.Publisher : WorkspaceTab.Editor);
+
+    private void PreviewScrubberSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PreviewScrubberTimeText is null) return;
+        var current = TimeSpan.FromSeconds(Math.Max(0, PreviewScrubberSlider.Value));
+        var total = TimeSpan.FromSeconds(Math.Max(0, PreviewScrubberSlider.Maximum));
+        PreviewScrubberTimeText.Text = $"{current:mm\\:ss} / {total:mm\\:ss}";
+    }
+
+    private FileSystemWatcher? _downloadsWatcher;
+
+    private void StartDownloadsWatcher()
+    {
+        if (_downloadsWatcher is not null) return;
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        if (!Directory.Exists(downloads)) return;
+        _downloadsWatcher = new FileSystemWatcher(downloads)
+        {
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.CreationTime | NotifyFilters.LastWrite,
+            EnableRaisingEvents = true
+        };
+        _downloadsWatcher.Created += OnDownloadCreated;
+        _downloadsWatcher.Renamed += OnDownloadCreated;
+    }
+
+    private void StopDownloadsWatcher()
+    {
+        if (_downloadsWatcher is null) return;
+        _downloadsWatcher.EnableRaisingEvents = false;
+        _downloadsWatcher.Created -= OnDownloadCreated;
+        _downloadsWatcher.Renamed -= OnDownloadCreated;
+        _downloadsWatcher.Dispose();
+        _downloadsWatcher = null;
+    }
+
+    private async void OnDownloadCreated(object sender, FileSystemEventArgs e)
+    {
+        var ext = Path.GetExtension(e.FullPath);
+        if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) &&
+            !ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) &&
+            !ext.Equals(".png", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        await Task.Delay(600);
+        if (!File.Exists(e.FullPath)) return;
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (AutoWatchDownloadsCheckBox?.IsChecked != true) return;
+            if (ThumbnailClipList.SelectedItem is not ClipCandidate clip) return;
+            var outputFolder = OutputBox.Text;
+            if (string.IsNullOrWhiteSpace(outputFolder)) return;
+            Directory.CreateDirectory(outputFolder);
+
+            var baseName = ClipPipeline.BuildFileName(_scan?.Title ?? "video", clip);
+            var destPath = Path.Combine(outputFolder, baseName + ".jpg");
+            try
+            {
+                if (File.Exists(destPath)) File.Delete(destPath);
+                File.Move(e.FullPath, destPath);
+                GoogleFlowAssetPathBox.Text = destPath;
+                GoogleFlowStatusText.Text = $"Moved to {Path.GetFileName(destPath)}";
+                WriteLog($"Thumbnail saved for {clip.Name}: {destPath}");
+
+                var nextIndex = ThumbnailClipList.SelectedIndex + 1;
+                if (nextIndex < _clips.Count)
+                {
+                    ThumbnailClipList.SelectedIndex = nextIndex;
+                    SetStatus($"STATUS: Thumbnail saved for {clip.Name}. Switched to {_clips[nextIndex].Name}.");
+                }
+                else
+                {
+                    SetStatus($"STATUS: Thumbnail saved for {clip.Name}. All clips completed!");
+                }
+            }
+            catch (Exception ex)
+            {
+                WriteLog($"Could not move downloaded thumbnail: {ex.Message}");
+            }
+        });
+    }
+
+    private void ThumbnailClipList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GoogleFlowPromptBox is null) return;
+        GoogleFlowPromptBox.Text = (ThumbnailClipList.SelectedItem as ClipCandidate)?.FlowPrompt ?? string.Empty;
+    }
+
+    private void CopyFlowPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        var prompt = GoogleFlowPromptBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            SetStatus("STATUS: No flow prompt for the selected clip.", true);
+            return;
+        }
+        System.Windows.Clipboard.SetText(prompt);
+        SetStatus("STATUS: Flow prompt copied to clipboard.");
+    }
+
+    private void ThumbnailRemoveSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = ThumbnailClipList.SelectedItems.OfType<ClipCandidate>().ToList();
+        if (selected.Count == 0) return;
+        foreach (var item in selected) _clips.Remove(item);
+        ClipList.Items.Refresh();
+        ThumbnailClipList.Items.Refresh();
+        RenderButton.IsEnabled = _clips.Count > 0;
+    }
+
+    private void ThumbnailClearAll_Click(object sender, RoutedEventArgs e)
+    {
+        _clips.Clear();
+        ClipList.Items.Refresh();
+        ThumbnailClipList.Items.Refresh();
+        RenderButton.IsEnabled = false;
+    }
+
+    private void RefreshGoogleFlow_Click(object sender, RoutedEventArgs e) => RefreshGoogleFlowAssets();
+
+    private void RefreshGoogleFlowAssets()
+    {
+        var folder = OutputBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            GoogleFlowAssetPathBox.Text = string.Empty;
+            GoogleFlowStatusText.Text = "Output folder does not exist.";
+            return;
+        }
+
+        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".png", ".jpg", ".jpeg" };
+        var latest = new DirectoryInfo(folder)
+            .EnumerateFiles()
+            .Where(f => extensions.Contains(f.Extension) && !f.Name.Contains("_clip_", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .FirstOrDefault();
+
+        if (latest is not null)
+        {
+            GoogleFlowAssetPathBox.Text = latest.FullName;
+            GoogleFlowStatusText.Text = $"Detected: {latest.Name} ({latest.LastWriteTime:HH:mm:ss})";
+        }
+        else
+        {
+            GoogleFlowAssetPathBox.Text = string.Empty;
+            GoogleFlowStatusText.Text = "No Google Flow asset detected in output folder.";
+        }
+    }
+
+    private void BrowseGoogleFlow_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select Google Flow Asset",
+            Filter = "Media Files|*.mp4;*.png;*.jpg;*.jpeg|All Files|*.*"
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            GoogleFlowAssetPathBox.Text = dialog.FileName;
+            GoogleFlowStatusText.Text = $"Selected: {Path.GetFileName(dialog.FileName)}";
         }
     }
 
@@ -1884,7 +1973,8 @@ public partial class MainWindow : Window
     }
     private async void UrlBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(UrlBox.Text) || !IsYouTubeUrl(UrlBox.Text.Trim()))
+        var url = _manifest?.Source?.Url?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(url) || !IsYouTubeUrl(url))
         {
             _thumbnailCts?.Cancel();
             PreviewBackdrop.Source = null;
@@ -1894,8 +1984,7 @@ public partial class MainWindow : Window
             UpdatePreview();
             return;
         }
-        SetStatus("STATUS: URL ready. Copy the Gemini prompt or import a .py manifest.");
-        var id = YouTubeVideoId(UrlBox.Text.Trim());
+        var id = YouTubeVideoId(url);
         if (id.Length > 0) await LoadYouTubeThumbnailAsync(id);
     }
 
@@ -1928,16 +2017,6 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_thumbnailCts, cts))
                 PreviewPlaceholder.Visibility = Visibility.Visible;
         }
-    }
-
-    private void SubtitleSourceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_windowReady) return;
-        _settings.SubtitleSource = SelectedText(SubtitleSourceBox, "auto");
-        SettingsStore.Save(_settings);
-        WriteLog(_settings.SubtitleSource == "whisper"
-            ? "Transcript source set to Whisper (local transcription)."
-            : "Transcript source set to automatic YouTube subtitles, with Whisper as a fallback.");
     }
 
     private void FrameUploadButton_Click(object sender, RoutedEventArgs e)
@@ -2062,11 +2141,11 @@ public partial class MainWindow : Window
         else switch (PresetBox.SelectedIndex)
         {
             case 1:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 80; OutlineSlider.Value = 3; HighlightBox.IsChecked = false; break;
+                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 80; OutlineSlider.Value = 3; SetCombo(AnimationStyleBox, "none"); break;
             case 2:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 120; OutlineSlider.Value = 6; HighlightBox.IsChecked = true; SetCombo(HighlightColorBox, "Yellow"); break;
+                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 120; OutlineSlider.Value = 6; SetCombo(AnimationStyleBox, "highlight"); SetCombo(HighlightColorBox, "Yellow"); break;
             default:
-                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 100; OutlineSlider.Value = 5; HighlightBox.IsChecked = true; SetCombo(HighlightColorBox, "Yellow"); break;
+                SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 100; OutlineSlider.Value = 5; SetCombo(AnimationStyleBox, "highlight"); SetCombo(HighlightColorBox, "Yellow"); break;
         }
         UpdatePresetDeleteButton();
         UpdatePreview();
@@ -2156,7 +2235,7 @@ public partial class MainWindow : Window
         OutlineSlider.Value = Math.Clamp(style.Outline, (int)OutlineSlider.Minimum, (int)OutlineSlider.Maximum);
         LetterSpacingSlider.Value = Math.Clamp(style.LetterSpacing, LetterSpacingSlider.Minimum, LetterSpacingSlider.Maximum);
         LineSpacingSlider.Value = Math.Clamp(style.LineSpacing, (int)LineSpacingSlider.Minimum, (int)LineSpacingSlider.Maximum);
-        HighlightBox.IsChecked = style.HighlightEnabled;
+        SetCombo(AnimationStyleBox, style.HighlightEnabled ? "highlight" : "none");
         SetCombo(MaxLinesBox, style.WordByWord ? "word" : style.MaxLines.ToString());
         SetCombo(TextCaseBox, style.TextCase);
         PositionYSlider.Value = Math.Clamp(style.PositionY, (int)PositionYSlider.Minimum, (int)PositionYSlider.Maximum);
@@ -2197,7 +2276,7 @@ public partial class MainWindow : Window
         TextColor = ReadColorChoice(TextColorBox, TextColorHexBox, "White"),
         HighlightColor = ReadColorChoice(HighlightColorBox, HighlightColorHexBox, "Yellow"),
         HighlightMode = SelectedText(HighlightModeBox, "color"),
-        HighlightEnabled = HighlightBox?.IsChecked == true,
+        HighlightEnabled = SelectedText(AnimationStyleBox, "highlight") != "none",
         Outline = (int)(OutlineSlider?.Value ?? 4),
         PositionY = (int)(PositionYSlider?.Value ?? 1420),
         MaxLines = int.TryParse(SelectedText(MaxLinesBox, "2"), out var lines) ? lines : 2,
@@ -2269,7 +2348,7 @@ public partial class MainWindow : Window
 
     private void UpdatePreview()
     {
-        if (!_windowReady || FontSizeLabel is null || FontBox is null || TextColorBox is null || HighlightColorBox is null || HighlightBox is null) return;
+        if (!_windowReady || FontSizeLabel is null || FontBox is null || TextColorBox is null || HighlightColorBox is null || AnimationStyleBox is null) return;
         var style = ReadStyle();
         FontSizeLabel.Text = style.FontSize + " px";
         PositionYLabel.Text = $"{style.PositionY} / 1920 px";
@@ -2292,31 +2371,6 @@ public partial class MainWindow : Window
 
         Canvas.SetTop(PreviewCaption, 0);
         PreviewPlaceholder.Visibility = PreviewBackdrop.Source is null ? Visibility.Visible : Visibility.Collapsed;
-
-        if (PreviewHookBadge is not null && PreviewHookLine1 is not null && PreviewHookLine2 is not null)
-        {
-            var rawHook = ClipList.SelectedItem is ClipCandidate activeCandidate && !string.IsNullOrWhiteSpace(activeCandidate.ThumbnailHook)
-                ? activeCandidate.ThumbnailHook
-                : ThumbnailHookBox?.Text;
-            if (!string.IsNullOrWhiteSpace(rawHook))
-            {
-                var fontName = (ClipList.SelectedItem as ClipCandidate)?.ThumbnailFontName ?? SelectedText(ThumbnailFontBox, "Anton");
-                var family = new System.Windows.Media.FontFamily(fontName + ", Impact, Segoe UI Black");
-                PreviewHookLine1.FontFamily = family;
-                PreviewHookLine2.FontFamily = family;
-
-                var (l1, l2) = ThumbnailComposer.SplitHookWords(rawHook);
-                PreviewHookLine1.Text = l1;
-                PreviewHookLine2.Text = l2;
-                PreviewHookLine2.Visibility = string.IsNullOrWhiteSpace(l2) ? Visibility.Collapsed : Visibility.Visible;
-                Canvas.SetTop(PreviewHookBadge, string.IsNullOrWhiteSpace(l2) ? 90 : 70);
-                PreviewHookBadge.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                PreviewHookBadge.Visibility = Visibility.Collapsed;
-            }
-        }
     }
 
     private void SetFontFamily(string familyName) =>
@@ -2366,7 +2420,6 @@ public partial class MainWindow : Window
 
     private void ToggleBusy(bool busy)
     {
-        UrlBox.IsEnabled = !busy;
         ProcessingModeBox.IsEnabled = !busy;
         TargetDurationBox.IsEnabled = !busy;
         CondensedAspectBox.IsEnabled = !busy;
@@ -2380,7 +2433,6 @@ public partial class MainWindow : Window
         OriginalVolumeSlider.IsEnabled = !busy;
         TtsPitchSlider.IsEnabled = !busy;
         ImportScriptButton.IsEnabled = !busy;
-        CopyPromptButton.IsEnabled = !busy;
         PresetBox.IsEnabled = !busy;
         PresetNameBox.IsEnabled = !busy;
         SavePresetButton.IsEnabled = !busy;
@@ -2388,30 +2440,22 @@ public partial class MainWindow : Window
         FontBox.IsEnabled = !busy;
         FontStyleBox.IsEnabled = !busy;
         TextCaseBox.IsEnabled = !busy;
-        ImportFontButton.IsEnabled = !busy;
         FontSizeSlider.IsEnabled = !busy;
         TextColorBox.IsEnabled = !busy;
         HighlightColorBox.IsEnabled = !busy;
         OutlineSlider.IsEnabled = !busy;
         LetterSpacingSlider.IsEnabled = !busy;
         LineSpacingSlider.IsEnabled = !busy;
-        HighlightBox.IsEnabled = !busy;
+        AnimationStyleBox.IsEnabled = !busy;
         MaxLinesBox.IsEnabled = !busy;
         PositionYSlider.IsEnabled = !busy;
-        ThumbnailExpander.IsEnabled = !busy;
-        ThumbnailHookBox.IsEnabled = !busy;
-        ThumbnailFontBox.IsEnabled = !busy;
-        HeroFrameTimeBox.IsEnabled = !busy;
-        OpeningMotionCheckBox.IsEnabled = !busy;
-        OpeningMotionDurationBox.IsEnabled = !busy;
-        YouTubeMetadataExpander.IsEnabled = !busy;
         RenderButton.IsEnabled = !busy && ClipList.SelectedItem is not null;
         CancelButton.IsEnabled = busy;
         SetupButton.IsEnabled = !busy;
         EditorModeButton.IsEnabled = !busy;
+        ThumbnailModeButton.IsEnabled = !busy;
         YouTubeModeButton.IsEnabled = !busy;
         UpdateModeDependentControls();
-        if (!busy) UpdateUploadMetadataCounters();
         Cursor = busy ? System.Windows.Input.Cursors.Wait : System.Windows.Input.Cursors.Arrow;
     }
 
@@ -2451,76 +2495,6 @@ public partial class MainWindow : Window
                 YouTubeDescription = clip.YouTubeDescription
             }).ToList();
         }
-    }
-
-    private void ThumbnailHook_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        clip.ThumbnailHook = ThumbnailHookBox.Text.Trim();
-        UpdatePreview();
-    }
-
-    private void ThumbnailHook_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        clip.ThumbnailHook = ThumbnailHookBox.Text.Trim();
-        SaveManifestEdits();
-        UpdatePreview();
-    }
-
-    private void ThumbnailFontBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var font = (ThumbnailFontBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Anton";
-        _settings.ThumbnailFontName = font;
-        SettingsStore.Save(_settings);
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        clip.ThumbnailFontName = font;
-        SaveManifestEdits();
-        UpdatePreview();
-    }
-
-    private void OpeningMotionDuration_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        var tag = (OpeningMotionDurationBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "2.0";
-        if (double.TryParse(tag, NumberStyles.Any, CultureInfo.InvariantCulture, out var sec))
-        {
-            _settings.OpeningMotionDurationSeconds = sec;
-            SettingsStore.Save(_settings);
-            if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-            clip.OpeningMotionDurationSeconds = sec;
-            SaveManifestEdits();
-        }
-    }
-
-    private void HeroFrame_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        var text = HeroFrameTimeBox.Text.Trim();
-        if (TimeSpan.TryParse(text, out var ts))
-            clip.HeroFrameSeconds = ts.TotalSeconds;
-        else if (double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var sec))
-            clip.HeroFrameSeconds = sec;
-    }
-
-    private void HeroFrame_LostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        var text = HeroFrameTimeBox.Text.Trim();
-        if (TimeSpan.TryParse(text, out var ts))
-            clip.HeroFrameSeconds = ts.TotalSeconds;
-        else if (double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var sec))
-            clip.HeroFrameSeconds = sec;
-        SaveManifestEdits();
-    }
-
-    private void OpeningMotion_Changed(object sender, RoutedEventArgs e)
-    {
-        var isChecked = OpeningMotionCheckBox.IsChecked == true;
-        _settings.EnableOpeningMotion = isChecked;
-        SettingsStore.Save(_settings);
-        if (_updatingClipControls || ClipList.SelectedItem is not ClipCandidate clip) return;
-        clip.EnableOpeningMotion = isChecked;
-        SaveManifestEdits();
     }
 
     private void SetStatus(string message, bool error = false)

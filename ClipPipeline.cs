@@ -16,7 +16,8 @@ public sealed class ClipPipeline
         string url, ScanResult scan, ClipCandidate clip, CaptionStyle style,
         string outputFolder, string language, string subtitleSource, string framePngPath,
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
-        bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct)
+        bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
+        bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null)
     {
         Directory.CreateDirectory(outputFolder);
         var job = Path.Combine(_workRoot, Guid.NewGuid().ToString("N"));
@@ -250,7 +251,7 @@ public sealed class ClipPipeline
                 var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
                 await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct);
+                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress);
 
                 progress.Report(JobProgress.Stage("Menyatukan Opening Motion Composite ke awal video klip..."));
                 await ThumbnailComposer.PrependOpeningToVideoAsync(openingMp4, mainRenderedMp4, output, job, ct);
@@ -259,7 +260,7 @@ public sealed class ClipPipeline
             {
                 await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct);
+                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress);
 
                 progress.Report(JobProgress.Stage("Membuat cover thumbnail 9:16 statis dengan teks hook..."));
                 await ThumbnailComposer.GenerateStaticThumbnailAsync(
@@ -268,6 +269,12 @@ public sealed class ClipPipeline
             }
 
             progress.Report(JobProgress.Stage("Cover thumbnail 9:16 siap: " + Path.GetFileName(thumbnailPath)));
+
+            if (useGoogleFlowIntro && !string.IsNullOrWhiteSpace(googleFlowAssetPath) && File.Exists(googleFlowAssetPath))
+            {
+                await PrependGoogleFlowIntroAsync(
+                    output, googleFlowAssetPath, clip.ThumbnailHook, ttsOptions, job, progress, ct);
+            }
         }
         catch
         {
@@ -374,6 +381,92 @@ public sealed class ClipPipeline
         if (slug.Length == 0) slug = "video";
         var prefix = clip.KeptSegments.Count > 0 ? "ringkas_" : string.Empty;
         return $"{slug}_{prefix}{clip.Name}_{TimeSpan.FromSeconds(clip.Start):hhmmss}-{TimeSpan.FromSeconds(clip.End):hhmmss}";
+    }
+
+    private async Task PrependGoogleFlowIntroAsync(
+        string outputPath,
+        string assetPath,
+        string? thumbnailHook,
+        TtsOptions ttsOptions,
+        string job,
+        IProgress<JobProgress> progress,
+        CancellationToken ct)
+    {
+        var ffmpeg = ProcessRunner.FindTool("ffmpeg")
+            ?? throw new FileNotFoundException("ffmpeg.exe tidak ditemukan untuk merender intro Google Flow.");
+        var ext = Path.GetExtension(assetPath).ToLowerInvariant();
+        var isImage = ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
+        var introPath = Path.Combine(job, "google_flow_intro.mp4");
+
+        if (isImage)
+        {
+            string? voPath = null;
+            var introDuration = 2.5;
+            if (!string.IsNullOrWhiteSpace(thumbnailHook))
+            {
+                progress.Report(JobProgress.Stage("Membuat VO Text Hook untuk intro Google Flow..."));
+                voPath = await _tts.GenerateAsync(thumbnailHook, ttsOptions, progress, ct);
+                var voInfo = await MediaProbe.ProbeAsync(voPath, ct);
+                if (voInfo.DurationSeconds is { } voDur && voDur > 0)
+                    introDuration = Math.Max(1.5, voDur + 0.35);
+            }
+
+            var frames = Math.Max(45, (int)Math.Ceiling(introDuration * 30.0));
+            var durStr = introDuration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            var vol = Math.Clamp(ttsOptions.VolumePercent, 0, 200) / 100.0;
+            var volStr = vol.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+            var args = new List<string> { "-y", "-loop", "1", "-i", assetPath };
+            if (voPath is not null)
+            {
+                args.AddRange(["-i", voPath]);
+            }
+            else
+            {
+                args.AddRange(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]);
+            }
+
+            args.AddRange([
+                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.12)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,format=yuv420p",
+                "-af", voPath is not null ? $"volume={volStr},apad=whole_dur={durStr}" : "anull",
+                "-t", durStr,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                introPath
+            ]);
+
+            progress.Report(JobProgress.Stage($"Merender intro foto + VO ({durStr}s)..."));
+            await ProcessRunner.RunAsync(ffmpeg, args, job, null, ct);
+        }
+        else
+        {
+            progress.Report(JobProgress.Stage("Menyesuaikan video intro Google Flow..."));
+            var args = new List<string>
+            {
+                "-y", "-i", assetPath,
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+                introPath
+            };
+            await ProcessRunner.RunAsync(ffmpeg, args, job, null, ct);
+        }
+
+        var mergedPath = Path.Combine(job, "merged_with_intro.mp4");
+        progress.Report(JobProgress.Stage("Menggabungkan intro Google Flow dengan klip utama..."));
+        var concatArgs = new List<string>
+        {
+            "-y", "-i", introPath, "-i", outputPath,
+            "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+            "-map", "[v]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
+            "-movflags", "+faststart",
+            mergedPath
+        };
+        await ProcessRunner.RunAsync(ffmpeg, concatArgs, job, null, ct);
+        File.Move(mergedPath, outputPath, overwrite: true);
+        progress.Report(JobProgress.Stage("Intro Google Flow berhasil digabungkan ke video."));
     }
 
     private static void TryDeleteFile(string path)

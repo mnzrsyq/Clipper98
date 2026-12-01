@@ -68,7 +68,9 @@ public partial class App : System.Windows.Application
                 request.UseNarration,
                 request.TtsOptions,
                 progress,
-                CancellationToken.None);
+                CancellationToken.None,
+                request.UseGoogleFlowIntro,
+                request.GoogleFlowAssetPath);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }

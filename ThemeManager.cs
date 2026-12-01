@@ -65,5 +65,7 @@ public static class ThemeManager
         WpfApplication.Current.Resources[System.Windows.SystemColors.ControlTextBrushKey] = new SolidColorBrush(windowTextColor);
         WpfApplication.Current.Resources[System.Windows.SystemColors.HighlightBrushKey] = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(nightMode ? "#335588" : "#0A246A")!);
         WpfApplication.Current.Resources[System.Windows.SystemColors.HighlightTextBrushKey] = new SolidColorBrush(Colors.White);
+        WpfApplication.Current.Resources[System.Windows.SystemColors.InactiveSelectionHighlightBrushKey] = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(nightMode ? "#2E436E" : "#D6D3CE")!);
+        WpfApplication.Current.Resources[System.Windows.SystemColors.InactiveSelectionHighlightTextBrushKey] = new SolidColorBrush(windowTextColor);
     }
 }

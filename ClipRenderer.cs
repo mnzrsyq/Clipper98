@@ -13,7 +13,7 @@ public sealed class ClipRenderer
         string? cropExpression, bool preserveFullFrame, IReadOnlyList<SmartCropSegment>? fullFrameSegments,
         string? framePngPath, string? fontFilePath, bool preserveSourceAspectRatio,
         bool useFourByFiveContentFrame, IReadOnlyList<NarrationTrack> narrationTracks,
-        TtsOptions ttsOptions, CancellationToken ct)
+        TtsOptions ttsOptions, CancellationToken ct, IProgress<JobProgress>? progress = null)
     {
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
         var hasFrame = !preserveSourceAspectRatio && !string.IsNullOrWhiteSpace(framePngPath);
@@ -143,14 +143,98 @@ public sealed class ClipRenderer
         ]);
         if (hasNarration) args.AddRange(["-map", "[aout]"]);
         else args.AddRange(["-map", "0:a?"]);
+        var perf = SettingsStore.Load().RenderPerformance;
+        var encoderArgs = await ResolveVideoEncoderArgsAsync(ffmpeg, perf, workDir, ct);
+        progress?.Report(JobProgress.Stage($"Encoder: {encoderArgs[1]} ({perf})"));
         args.AddRange([
             "-shortest",
-            "-c:v", "libx264", "-preset", Preset, "-crf", Crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p",
+            .. encoderArgs,
+            "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output
         ]);
 
-        var result = await ProcessRunner.RunAsync(ffmpeg, args, workDir, null, ct);
+        var result = await RunFfmpegRenderAsync(ffmpeg, args, workDir, progress, ct);
+        if (result.ExitCode != 0 && encoderArgs.Length > 1 && encoderArgs[1] != "libx264")
+        {
+            progress?.Report(JobProgress.Stage($"GPU encoder ({encoderArgs[1]}) gagal, fallback ke CPU (libx264 veryfast)..."));
+            _cachedGpuEncoder = string.Empty;
+            var cpuArgs = new List<string>(args);
+            var cvIdx = cpuArgs.IndexOf("-c:v");
+            if (cvIdx >= 0)
+            {
+                var pixIdx = cpuArgs.IndexOf("-pix_fmt");
+                if (pixIdx > cvIdx)
+                {
+                    cpuArgs.RemoveRange(cvIdx, pixIdx - cvIdx);
+                    cpuArgs.InsertRange(cvIdx, ["-c:v", "libx264", "-preset", "veryfast", "-crf", Crf.ToString(CultureInfo.InvariantCulture)]);
+                }
+            }
+            result = await RunFfmpegRenderAsync(ffmpeg, cpuArgs, workDir, progress, ct);
+        }
         if (result.ExitCode != 0) throw new InvalidOperationException("Render video gagal. " + result.Tail());
+    }
+
+    private static Task<ProcessResult> RunFfmpegRenderAsync(
+        string ffmpeg, List<string> args, string workDir, IProgress<JobProgress>? progress, CancellationToken ct)
+    {
+        var lastProgressReport = DateTime.MinValue;
+        return ProcessRunner.RunAsync(ffmpeg, args, workDir, line =>
+        {
+            if (string.IsNullOrWhiteSpace(line) || !line.Contains("fps=", StringComparison.Ordinal)) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastProgressReport).TotalSeconds < 1.5) return;
+            lastProgressReport = now;
+
+            var fps = ExtractFfmpegField(line, "fps=");
+            var time = ExtractFfmpegField(line, "time=");
+            var speed = ExtractFfmpegField(line, "speed=");
+            var bitrate = ExtractFfmpegField(line, "bitrate=");
+            if (time is not null || fps is not null)
+            {
+                var parts = new List<string>();
+                if (time is not null) parts.Add($"time {time}");
+                if (fps is not null) parts.Add($"{fps} fps");
+                if (speed is not null) parts.Add($"speed {speed}");
+                if (bitrate is not null) parts.Add(bitrate);
+                progress?.Report(JobProgress.Stage("Render: " + string.Join(" | ", parts)));
+            }
+        }, ct);
+    }
+
+    private static string? _cachedGpuEncoder;
+
+    private static async Task<string[]> ResolveVideoEncoderArgsAsync(string ffmpeg, string perf, string workDir, CancellationToken ct)
+    {
+        if (string.Equals(perf, "gpu_auto", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_cachedGpuEncoder is null)
+            {
+                var lines = new List<string>();
+                await ProcessRunner.RunAsync(ffmpeg, ["-hide_banner", "-encoders"], workDir, line => { if (line is not null) lines.Add(line); }, ct);
+                var text = string.Join("\n", lines);
+                if (text.Contains("h264_nvenc", StringComparison.Ordinal)) _cachedGpuEncoder = "h264_nvenc";
+                else if (text.Contains("h264_qsv", StringComparison.Ordinal)) _cachedGpuEncoder = "h264_qsv";
+                else if (text.Contains("h264_amf", StringComparison.Ordinal)) _cachedGpuEncoder = "h264_amf";
+                else _cachedGpuEncoder = string.Empty;
+            }
+            if (_cachedGpuEncoder == "h264_nvenc") return ["-c:v", "h264_nvenc", "-preset", "fast", "-rc", "vbr", "-cq", Crf.ToString(CultureInfo.InvariantCulture), "-b:v", "0"];
+            if (_cachedGpuEncoder == "h264_qsv") return ["-c:v", "h264_qsv", "-preset", "fast", "-global_quality", Crf.ToString(CultureInfo.InvariantCulture)];
+            if (_cachedGpuEncoder == "h264_amf") return ["-c:v", "h264_amf", "-quality", "speed"];
+            perf = "fast";
+        }
+
+        var preset = perf is "ultrafast" or "veryfast" or "fast" or "medium" ? perf : Preset;
+        return ["-c:v", "libx264", "-preset", preset, "-crf", Crf.ToString(CultureInfo.InvariantCulture)];
+    }
+
+    private static string? ExtractFfmpegField(string line, string key)
+    {
+        var idx = line.IndexOf(key, StringComparison.Ordinal);
+        if (idx < 0) return null;
+        var rest = line[(idx + key.Length)..].TrimStart();
+        var end = rest.IndexOf(' ');
+        var val = (end >= 0 ? rest[..end] : rest).Trim();
+        return string.IsNullOrEmpty(val) || val == "N/A" ? null : val;
     }
 
     private static string EscapeFilterPath(string path) =>
