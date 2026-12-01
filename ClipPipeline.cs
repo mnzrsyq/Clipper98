@@ -13,12 +13,14 @@ public sealed class ClipPipeline
     private readonly ClipRenderCache _cache = new();
 
     public async Task<string> RenderAsync(
-        string url, ScanResult scan, ClipCandidate clip, CaptionStyle style,
+        string url, ScanResult scan, ClipCandidate clip, CaptionStyle style, ThumbnailHookStyle thumbnailStyle,
         string outputFolder, string language, string subtitleSource, string framePngPath,
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
         bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null)
     {
+        var perf = performance ?? new RenderPerformanceOptions();
+        ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
         Directory.CreateDirectory(outputFolder);
         var job = Path.Combine(_workRoot, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(job);
@@ -205,56 +207,74 @@ public sealed class ClipPipeline
             ? clip.ThumbnailHook
             : (!string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : "KLIP TERBAIK");
 
-        var toolsFontsDir = Path.Combine(AppContext.BaseDirectory, "tools", "fonts");
-        if (!Directory.Exists(toolsFontsDir))
-        {
-            var alt = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "fonts");
-            if (Directory.Exists(alt)) toolsFontsDir = alt;
-        }
-
-        var renderFontsDir = Path.Combine(job, "render-fonts");
-        Directory.CreateDirectory(renderFontsDir);
-        if (Directory.Exists(toolsFontsDir))
-        {
-            foreach (var f in Directory.EnumerateFiles(toolsFontsDir))
-            {
-                var ext = Path.GetExtension(f);
-                if (ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
-                {
-                    var dest = Path.Combine(renderFontsDir, Path.GetFileName(f));
-                    if (!File.Exists(dest)) File.Copy(f, dest, overwrite: true);
-                }
-            }
-        }
-        if (!string.IsNullOrWhiteSpace(style.FontFilePath) && File.Exists(style.FontFilePath))
-        {
-            var dest = Path.Combine(renderFontsDir, Path.GetFileName(style.FontFilePath));
-            if (!File.Exists(dest)) File.Copy(style.FontFilePath, dest, overwrite: true);
-        }
-        var fontsDir = renderFontsDir;
-        var thumbFont = !string.IsNullOrWhiteSpace(clip.ThumbnailFontName) ? clip.ThumbnailFontName : "Anton";
-        var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 2.0;
+        var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0;
+        var transitionPreset = !string.IsNullOrWhiteSpace(clip.OpeningTransitionPreset)
+            ? clip.OpeningTransitionPreset
+            : thumbnailStyle.OpeningTransitionPreset;
 
         try
         {
-            if (clip.EnableOpeningMotion && !preserveSourceAspectRatio)
+            progress.Report(JobProgress.Stage("Membuat cover thumbnail 9:16 dari hero frame video..."));
+            await ThumbnailComposer.GenerateStaticThumbnailAsync(
+                source, relativeHero, hookText, thumbnailPath, job, cropExpression,
+                clip.PreserveFullFrame, thumbnailStyle, ct, fullFrameSegments);
+            progress.Report(JobProgress.Stage("Cover thumbnail selesai. Memulai render video utama..."));
+
+            if (clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
             {
+                string? coldOpenVoPath = null;
+                string? coldOpenAssPath = null;
+                var spokenHookText = !string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook.Trim() : hookText;
+
+                if (clip.EnableColdOpenVo && !string.IsNullOrWhiteSpace(spokenHookText))
+                {
+                    try
+                    {
+                        progress.Report(JobProgress.Stage("Membuat VO Cold-Open Hook..."));
+                        coldOpenVoPath = await _tts.GenerateAsync(spokenHookText, ttsOptions, progress, ct);
+                        var voProbe = await MediaProbe.ProbeAsync(coldOpenVoPath, ct);
+                        if (useSubtitles && voProbe.DurationSeconds is > 0.2)
+                        {
+                            coldOpenAssPath = Path.Combine(job, "cold_open_caption.ass");
+                            CaptionWriter.WriteAss(coldOpenAssPath,
+                            [
+                                new SubtitleCue
+                                {
+                                    Start = 0.05,
+                                    End = voProbe.DurationSeconds.Value + 0.10,
+                                    Text = spokenHookText
+                                }
+                            ], style);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        progress.Report(JobProgress.Stage($"VO Cold-Open dilewati ({ex.Message}); lanjut dengan audio klip."));
+                        coldOpenVoPath = null;
+                        coldOpenAssPath = null;
+                    }
+                }
+
                 progress.Report(JobProgress.Stage($"Rendering Opening Video Motion Composite ({openingDuration:0.#}s)..."));
                 var openingMp4 = Path.Combine(job, "opening_motion.mp4");
                 await ThumbnailComposer.RenderOpeningMotionCompositeAsync(
                     source, relativeHero, hookText, openingMp4, job, cropExpression,
-                    clip.PreserveFullFrame, thumbFont, fontsDir, openingDuration, ct);
-
-                progress.Report(JobProgress.Stage("Mengekstrak cover thumbnail statis dari puncak animasi Video Motion Composite..."));
-                await ThumbnailComposer.ExtractThumbnailFromMotionAsync(openingMp4, thumbnailPath, job, Math.Min(openingDuration * 0.6, 1.2), ct);
+                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct, fullFrameSegments, perf,
+                    coldOpenVoPath, ttsOptions, coldOpenAssPath);
 
                 var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
                 await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
                     useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress);
 
-                progress.Report(JobProgress.Stage("Menyatukan Opening Motion Composite ke awal video klip..."));
-                await ThumbnailComposer.PrependOpeningToVideoAsync(openingMp4, mainRenderedMp4, output, job, ct);
+                progress.Report(JobProgress.Stage($"Menyatukan Cold-Open ke video utama (transisi: {transitionPreset})..."));
+                await ThumbnailComposer.PrependOpeningToVideoAsync(
+                    openingMp4, mainRenderedMp4, output, job, ct, perf, transitionPreset);
+                await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
             }
             else
             {
@@ -288,6 +308,139 @@ public sealed class ClipPipeline
         return output;
     }
 
+    public async Task<byte[]> RenderThumbnailPreviewAsync(
+        string url, ClipCandidate clip, string hookText, ThumbnailHookStyle thumbnailStyle,
+        bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
+        IProgress<JobProgress> progress, CancellationToken ct)
+    {
+        var job = Path.Combine(_workRoot, "thumbnail-preview-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(job);
+        using var activeLock = TempCacheService.AcquireActiveLock(job);
+        using var cacheLock = _cache.AcquireActiveLock();
+        try
+        {
+            string source;
+            if (clip.KeptSegments.Count > 0)
+            {
+                source = await DownloadAndJoinSegmentsAsync(url, clip.KeptSegments, job, progress, ct);
+            }
+            else
+            {
+                var cachedVideo = _cache.GetVideoPath(url, clip.Start, clip.End);
+                if (_cache.TryGetVideo(cachedVideo))
+                {
+                    source = cachedVideo;
+                }
+                else
+                {
+                    progress.Report(JobProgress.Stage("Downloading the selected clip once to build an exact thumbnail preview..."));
+                    var downloaded = await _ytDlp.DownloadSectionAsync(
+                        url, clip.Start, clip.End, Path.Combine(job, "preview-source.mp4"), job,
+                        progress.Report, ct);
+                    try
+                    {
+                        _cache.StoreVideo(downloaded, cachedVideo);
+                        source = cachedVideo;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        source = downloaded;
+                    }
+                }
+            }
+
+            string? cropExpression = null;
+            if (useFourByFiveContentFrame && !clip.PreserveFullFrame)
+            {
+                var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1350);
+                cropExpression = analysis.CropExpression;
+            }
+            else if (!preserveSourceAspectRatio && !useFourByFiveContentFrame && !clip.PreserveFullFrame)
+            {
+                var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1920);
+                cropExpression = analysis.CropExpression;
+            }
+
+            var heroSeconds = clip.HeroFrameSeconds ?? clip.Start;
+            var relativeHero = ThumbnailComposer.CalculateRelativeHeroTime(clip, heroSeconds);
+            var previewPath = Path.Combine(job, "thumbnail-preview.jpg");
+            await ThumbnailComposer.GenerateStaticThumbnailAsync(
+                source, relativeHero, hookText, previewPath, job, cropExpression,
+                clip.PreserveFullFrame, thumbnailStyle, ct);
+            return await File.ReadAllBytesAsync(previewPath, ct);
+        }
+        finally
+        {
+            TryDeleteFolder(job);
+        }
+    }
+
+    public async Task<byte[]> ExtractRawHeroFrameAsync(
+        string url, ClipCandidate clip, IProgress<JobProgress> progress, CancellationToken ct)
+    {
+        var job = Path.Combine(_workRoot, "raw-frame-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(job);
+        using var activeLock = TempCacheService.AcquireActiveLock(job);
+        using var cacheLock = _cache.AcquireActiveLock();
+        try
+        {
+            string source;
+            if (clip.KeptSegments.Count > 0)
+            {
+                source = await DownloadAndJoinSegmentsAsync(url, clip.KeptSegments, job, progress, ct);
+            }
+            else
+            {
+                var cachedVideo = _cache.GetVideoPath(url, clip.Start, clip.End);
+                if (_cache.TryGetVideo(cachedVideo))
+                {
+                    source = cachedVideo;
+                }
+                else
+                {
+                    progress.Report(JobProgress.Stage("Downloading clip segment for clean raw frame extraction..."));
+                    var downloaded = await _ytDlp.DownloadSectionAsync(
+                        url, clip.Start, clip.End, Path.Combine(job, "raw-source.mp4"), job,
+                        progress.Report, ct);
+                    try
+                    {
+                        _cache.StoreVideo(downloaded, cachedVideo);
+                        source = cachedVideo;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        source = downloaded;
+                    }
+                }
+            }
+
+            var heroSeconds = clip.HeroFrameSeconds ?? clip.Start;
+            var relativeHero = Math.Max(0, ThumbnailComposer.CalculateRelativeHeroTime(clip, heroSeconds));
+            var rawFramePath = Path.Combine(job, "raw_hero_frame.jpg");
+            var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
+            var seek = relativeHero.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+            var args = new[]
+            {
+                "-y",
+                "-ss", seek,
+                "-i", source,
+                "-frames:v", "1",
+                "-q:v", "2",
+                rawFramePath
+            };
+
+            var res = await ProcessRunner.RunAsync(ffmpeg, args, job, cancellationToken: ct);
+            if (res.ExitCode != 0 || !File.Exists(rawFramePath))
+                throw new InvalidOperationException("Failed to extract raw hero frame: " + (res.Tail() ?? $"FFmpeg exited with code {res.ExitCode}."));
+
+            return await File.ReadAllBytesAsync(rawFramePath, ct);
+        }
+        finally
+        {
+            TryDeleteFolder(job);
+        }
+    }
     private async Task<SmartCropAnalysis> AnalyzeFramingCachedAsync(
         string source, string job, CancellationToken ct, int cropHeight)
     {
@@ -351,7 +504,7 @@ public sealed class ClipPipeline
         var joined = Path.Combine(job, "video-ringkas-source.mp4");
         progress.Report(JobProgress.Stage($"Joining {segments.Count} segments in source order without changing playback speed..."));
         var result = await ProcessRunner.RunAsync(ProcessRunner.RequireTool("ffmpeg"),
-            ["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", joined],
+            ["-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", joined],
             job, line =>
             {
                 if (!string.IsNullOrWhiteSpace(line)) progress.Report(JobProgress.Stage(line.Trim()));

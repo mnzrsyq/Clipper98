@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace Clipper98;
 
@@ -15,6 +16,7 @@ public partial class SetupWindow : Window
         InitializeComponent();
         _missingComponents = missingComponents;
         _settings = settings;
+        _settings.Performance ??= new RenderPerformanceOptions();
         NightModeCheckBox.IsChecked = settings.NightMode;
         var perf = string.IsNullOrWhiteSpace(settings.RenderPerformance) ? "gpu_auto" : settings.RenderPerformance;
         foreach (System.Windows.Controls.ComboBoxItem item in RenderPerformanceBox.Items)
