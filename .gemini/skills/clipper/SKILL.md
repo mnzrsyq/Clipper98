@@ -31,6 +31,8 @@ Sebelum menyerahkan manifest, periksa ucapan tepat di awal dan akhir setiap kand
 
 Clipper98 tidak menjalankan Python. Importer membaca teks setelah `CLIPPER_JOB =` sebagai JSON. Karena itu, isi setelah tanda `=` harus berupa satu object JSON yang valid: gunakan tanda kutip ganda untuk semua key dan string, `true`/`false` untuk boolean, dan `null` untuk nilai kosong. Jangan gunakan sintaks khusus Python seperti kutip tunggal, `True`/`False`/`None`, atau trailing comma. Jangan tambahkan komentar, Markdown fence, penjelasan, import, fungsi, kode, atau teks sebelum/sesudah assignment. Escape tanda kutip dan baris baru di dalam string sebagai JSON (`\"`, `\n`).
 
+Simpan assignment ini sebagai file `.py` data-only. Jangan import/menjalankan modul, jangan pakai ekspresi Python, variabel tambahan, atau kode lain. App membaca JSON mentah sesudah `CLIPPER_JOB =`.
+
 Ikuti nama field dan struktur pada contoh secara persis. Jangan menambah, menghilangkan, atau mengganti field; jangan mengubah tipe nilainya. Setiap item `clips_data` harus memiliki semua field yang dicontohkan, termasuk `hashtags` sebagai array dan `selected` sebagai boolean JSON (`true`/`false`).
 
 Gunakan struktur berikut dan isi nilainya sesuai video:
@@ -63,7 +65,15 @@ CLIPPER_JOB = {
             "start_seconds": 65,
             "end_seconds": 105,
             "hero_frame_seconds": 85.5,
+    "secondary_frame_seconds": null,
             "thumbnail_hook": "ROASTING SAIFUL GOSONG",
+    "enable_opening_motion": true,
+    "enable_cold_open_vo": true,
+    "opening_motion_duration_seconds": 3.0,
+    "opening_transition_preset": "smoothleft",
+    "preserve_full_frame": false,
+    "flow_prompt": "",
+    "flow_use_hero_frame": true,
             "selected": true,
             "hook": "Hook singkat",
             "reason": "Alasan spesifik momen ini menarik",
@@ -82,6 +92,9 @@ CLIPPER_JOB = {
 - `requested_candidate_count` adalah jumlah yang diminta dalam prompt dan harus 1–20. Jumlah aktual `clips_data` juga harus 1–20, tetapi tidak harus sama dengan jumlah yang diminta. Jangan menambahkan klip yang lemah hanya agar jumlahnya sama.
 - Setiap item klip harus memakai field persis seperti contoh. `id` wajib unik dengan pola `clip_01` sampai `clip_20` atau `custom_01` sampai `custom_20`; `selected` wajib `true` atau `false`; `hashtags` wajib berupa array string.
 - `hero_frame_seconds` adalah detik spesifik (angka float atau integer) di dalam rentang `start_seconds` dan `end_seconds` di mana visual paling menarik, ada ekspresi heboh, aksi klimaks, atau objek utama paling jelas untuk dijadikan cover thumbnail 9:16.
+- `secondary_frame_seconds` opsional: frame kedua yang benar-benar ada di dalam rentang klip untuk layout thumbnail 1+1; gunakan `null` bila tidak diperlukan.
+- `enable_opening_motion` mengaktifkan cold-open composite. `enable_cold_open_vo` mengatur VO hook (default `true`). `opening_motion_duration_seconds` biasanya 1.5–4 detik. `opening_transition_preset` gunakan salah satu preset UI yang didukung, misalnya `smoothleft`.
+- `preserve_full_frame` true bila mempertahankan seluruh frame sumber. `flow_prompt` opsional berisi instruksi visual singkat; `flow_use_hero_frame` menentukan penggunaan frame hero untuk bantuan visual.
 - `thumbnail_hook` adalah teks hook untuk cover thumbnail: WAJIB 2–4 KATA SAJA, SEMUA HURUF BESAR (ALL CAPS), sangat click-worthy / memancing rasa penasaran penonton terhadap isi klip. Dilarang membuat kalimat panjang atau generik.
 - `start_seconds` dan `end_seconds` adalah angka detik bulat dari awal video. `end_seconds` harus lebih besar dari `start_seconds`. Prioritaskan durasi di bawah 60 detik. Klip tepat 60 detik boleh jika payoff selesai tepat di sana. Durasi 61–100 detik hanya boleh jika konteks atau payoff belum selesai sebelum itu dan semua bagiannya tetap relevan; jangan keluarkan durasi di atas 100 detik. Jaga satu topik dan satu alur, lalu potong setelah payoff tanpa menyertakan obrolan melebar atau topik berikutnya. Jangan memperpanjang klip demi memenuhi jumlah kandidat.
 - Tinjau konteks pada kedua batas. Mulai di awal pikiran yang perlu dipahami dan akhiri setelah selesai, tanpa menarik bagian percakapan berikutnya yang tidak relevan.

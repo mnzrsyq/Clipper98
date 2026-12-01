@@ -208,6 +208,9 @@ public sealed class ClipPipeline
             : (!string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : "KLIP TERBAIK");
 
         var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0;
+        var transitionPreset = !string.IsNullOrWhiteSpace(clip.OpeningTransitionPreset)
+            ? clip.OpeningTransitionPreset
+            : thumbnailStyle.OpeningTransitionPreset;
 
         try
         {
@@ -219,11 +222,49 @@ public sealed class ClipPipeline
 
             if (clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
             {
+                string? coldOpenVoPath = null;
+                string? coldOpenAssPath = null;
+                var spokenHookText = !string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook.Trim() : hookText;
+
+                if (clip.EnableColdOpenVo && !string.IsNullOrWhiteSpace(spokenHookText))
+                {
+                    try
+                    {
+                        progress.Report(JobProgress.Stage("Membuat VO Cold-Open Hook..."));
+                        coldOpenVoPath = await _tts.GenerateAsync(spokenHookText, ttsOptions, progress, ct);
+                        var voProbe = await MediaProbe.ProbeAsync(coldOpenVoPath, ct);
+                        if (useSubtitles && voProbe.DurationSeconds is > 0.2)
+                        {
+                            coldOpenAssPath = Path.Combine(job, "cold_open_caption.ass");
+                            CaptionWriter.WriteAss(coldOpenAssPath,
+                            [
+                                new SubtitleCue
+                                {
+                                    Start = 0.05,
+                                    End = voProbe.DurationSeconds.Value + 0.10,
+                                    Text = spokenHookText
+                                }
+                            ], style);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        progress.Report(JobProgress.Stage($"VO Cold-Open dilewati ({ex.Message}); lanjut dengan audio klip."));
+                        coldOpenVoPath = null;
+                        coldOpenAssPath = null;
+                    }
+                }
+
                 progress.Report(JobProgress.Stage($"Rendering Opening Video Motion Composite ({openingDuration:0.#}s)..."));
                 var openingMp4 = Path.Combine(job, "opening_motion.mp4");
                 await ThumbnailComposer.RenderOpeningMotionCompositeAsync(
                     source, relativeHero, hookText, openingMp4, job, cropExpression,
-                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct, fullFrameSegments, perf);
+                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct, fullFrameSegments, perf,
+                    coldOpenVoPath, ttsOptions, coldOpenAssPath);
 
                 var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
                 await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
@@ -231,8 +272,9 @@ public sealed class ClipPipeline
                     useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, metadataTitle, metadataDescription, progress,
                     clip.PublishDay, clip.PublishSlot, perf);
 
-                progress.Report(JobProgress.Stage("Menyatukan Opening Motion Composite ke awal video klip..."));
-                await ThumbnailComposer.PrependOpeningToVideoAsync(openingMp4, mainRenderedMp4, output, job, ct, perf);
+                progress.Report(JobProgress.Stage($"Menyatukan Cold-Open ke video utama (transisi: {transitionPreset})..."));
+                await ThumbnailComposer.PrependOpeningToVideoAsync(
+                    openingMp4, mainRenderedMp4, output, job, ct, perf, transitionPreset);
                 await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
             }
             else
@@ -324,6 +366,72 @@ public sealed class ClipPipeline
         }
     }
 
+    public async Task<byte[]> ExtractRawHeroFrameAsync(
+        string url, ClipCandidate clip, IProgress<JobProgress> progress, CancellationToken ct)
+    {
+        var job = Path.Combine(_workRoot, "raw-frame-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(job);
+        using var activeLock = TempCacheService.AcquireActiveLock(job);
+        using var cacheLock = _cache.AcquireActiveLock();
+        try
+        {
+            string source;
+            if (clip.KeptSegments.Count > 0)
+            {
+                source = await DownloadAndJoinSegmentsAsync(url, clip.KeptSegments, job, progress, ct);
+            }
+            else
+            {
+                var cachedVideo = _cache.GetVideoPath(url, clip.Start, clip.End);
+                if (_cache.TryGetVideo(cachedVideo))
+                {
+                    source = cachedVideo;
+                }
+                else
+                {
+                    progress.Report(JobProgress.Stage("Downloading clip segment for clean raw frame extraction..."));
+                    var downloaded = await _ytDlp.DownloadSectionAsync(
+                        url, clip.Start, clip.End, Path.Combine(job, "raw-source.mp4"), job,
+                        progress.Report, ct);
+                    try
+                    {
+                        _cache.StoreVideo(downloaded, cachedVideo);
+                        source = cachedVideo;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        source = downloaded;
+                    }
+                }
+            }
+
+            var heroSeconds = clip.HeroFrameSeconds ?? clip.Start;
+            var relativeHero = Math.Max(0, ThumbnailComposer.CalculateRelativeHeroTime(clip, heroSeconds));
+            var rawFramePath = Path.Combine(job, "raw_hero_frame.jpg");
+            var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
+            var seek = relativeHero.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+            var args = new[]
+            {
+                "-y",
+                "-ss", seek,
+                "-i", source,
+                "-frames:v", "1",
+                "-q:v", "2",
+                rawFramePath
+            };
+
+            var res = await ProcessRunner.RunAsync(ffmpeg, args, job, cancellationToken: ct);
+            if (res.ExitCode != 0 || !File.Exists(rawFramePath))
+                throw new InvalidOperationException("Failed to extract raw hero frame: " + (res.Tail() ?? $"FFmpeg exited with code {res.ExitCode}."));
+
+            return await File.ReadAllBytesAsync(rawFramePath, ct);
+        }
+        finally
+        {
+            TryDeleteFolder(job);
+        }
+    }
     private async Task<SmartCropAnalysis> AnalyzeFramingCachedAsync(
         string source, string job, CancellationToken ct, int cropHeight)
     {

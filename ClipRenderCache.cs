@@ -29,6 +29,17 @@ public sealed class ClipRenderCache
         return Path.Combine(_root, "video", CreateKey(url, 0, 0, "joined-v1|" + signature) + ".mp4");
     }
 
+    public string GetClipStagingFolder(string url, string clipId, double start, double end)
+    {
+        var key = CreateKey(url, start, end, $"stage|{clipId}");
+        return Path.Combine(_root, "staging", key);
+    }
+
+    public string GetStagedHeroFramePath(string url, string clipId, double start, double end) =>
+        Path.Combine(GetClipStagingFolder(url, clipId, start, end), "hero_frame.jpg");
+
+    public string GetStagedSecondaryFramePath(string url, string clipId, double start, double end) =>
+        Path.Combine(GetClipStagingFolder(url, clipId, start, end), "secondary_frame.jpg");
     public string GetFramingPath(string videoPath, int cropHeight)
     {
         var info = new FileInfo(videoPath);

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -87,7 +87,9 @@ public partial class MainWindow : Window
         SetThumbnailFont(initialThumbnailStyle.FontName, initialThumbnailStyle.FontFilePath);
         ApplyThumbnailHookStyle(initialThumbnailStyle);
         SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
+        SetCombo(OpeningTransitionPresetBox, string.IsNullOrWhiteSpace(_settings.OpeningTransitionPreset) ? "smoothleft" : _settings.OpeningTransitionPreset);
         OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
+        ColdOpenVoCheckBox.IsChecked = _settings.EnableColdOpenVo;
         SmartCropBox.IsChecked = true;
         RefreshCustomSubtitlePresets();
         UpdateThumbnailStyleControlStates();
@@ -407,11 +409,13 @@ public partial class MainWindow : Window
             CandidatesCountText.Text = $"{selectedCount}/{_clips.Count} selected";
     }
 
-    private async void RenderButton_Click(object sender, RoutedEventArgs e)
+    private readonly ClipRenderCache _renderCache = new();
+
+    private async void PrepareCacheButton_Click(object sender, RoutedEventArgs e)
     {
         if (_scan is null || !_clips.Any(c => c.IsSelected))
         {
-            SetStatus("STATUS: Select at least one candidate before creating clips.", true);
+            SetStatus("STATUS: Select at least one candidate before preparing cache.", true);
             return;
         }
 
@@ -423,9 +427,101 @@ public partial class MainWindow : Window
             ValidateCustomColors();
             CommitUploadMetadata();
             SaveManifestEdits();
+
+            var selected = _clips.Where(c => c.IsSelected).ToList();
+            var fallbackUrl = UrlBox.Text.Trim();
+            var isCondensed = _manifest?.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase) == true;
+            var preserveSourceAspect = isCondensed && SelectedText(CondensedAspectBox, "source") == "source";
+            var useFourByFiveFrame = isCondensed && !preserveSourceAspect;
+            var hookStyle = ReadThumbnailHookStyle();
+
+            WorkProgress.IsIndeterminate = false;
+            WorkProgress.Value = 0;
+
+            for (var i = 0; i < selected.Count; i++)
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                var clip = selected[i];
+                var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? fallbackUrl : clip.SourceUrl;
+                var hookText = !string.IsNullOrWhiteSpace(clip.ThumbnailHook)
+                    ? clip.ThumbnailHook
+                    : (!string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : "KLIP TERBAIK");
+
+                SetStatus($"STATUS: Preparing & caching clip {i + 1}/{selected.Count}: {clip.Name}...");
+                WorkProgress.IsIndeterminate = true;
+
+                var progress = new Progress<JobProgress>(p => OnRenderProgress(p, i, selected.Count));
+                var previewClip = new ClipCandidate
+                {
+                    Name = clip.Name,
+                    Start = clip.Start,
+                    End = clip.End,
+                    HeroFrameSeconds = clip.HeroFrameSeconds,
+                    SecondaryFrameSeconds = clip.SecondaryFrameSeconds,
+                    ThumbnailHook = hookText,
+                    ThumbnailFontName = hookStyle.FontName,
+                    EnableOpeningMotion = clip.EnableOpeningMotion,
+                    OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                    PreserveFullFrame = clip.PreserveFullFrame,
+                    KeptSegments = clip.KeptSegments
+                };
+
+                var frameBytes = await _pipeline.ExtractRawHeroFrameAsync(
+                    clipUrl, previewClip, progress, cts.Token);
+
+                var stagedHeroPath = _renderCache.GetStagedHeroFramePath(clipUrl, clip.Name, clip.Start, clip.End);
+                Directory.CreateDirectory(Path.GetDirectoryName(stagedHeroPath)!);
+                await File.WriteAllBytesAsync(stagedHeroPath, frameBytes, cts.Token);
+
+                WorkProgress.IsIndeterminate = false;
+                WorkProgress.Value = (i + 1) * 100.0 / selected.Count;
+                WriteLog($"Cached clip ({i + 1}/{selected.Count}): {clip.Name} -> {stagedHeroPath}");
+            }
+
+            SyncFlowManifestFromEditor();
+            SetStatus($"STATUS: Cached {selected.Count} clip(s). Switch to Thumbnail Generator tab to render final MP4.");
+            WriteLog($"Cache preparation complete for {selected.Count} clip(s). No final MP4 rendered yet.");
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            SetStatus("STATUS: Cache preparation canceled.", true);
+            WriteLog("Cache preparation canceled.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("STATUS: Cache preparation failed.", true);
+            WriteLog("ERROR: " + ex.Message);
+            WpfMessageBox.Show(ex.Message, "Prepare Cache", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _cts = null;
+            WorkProgress.IsIndeterminate = false;
+            ToggleBusy(false);
+        }
+    }
+
+    private async void FlowRenderVideoButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_scan is null || !_clips.Any(c => c.IsSelected))
+        {
+            FlowStatusText.Text = "Tidak ada klip terpilih. Siapkan manifest/klip di Tab Editor terlebih dahulu.";
+            SetStatus("STATUS: Select at least one clip before rendering final video.", true);
+            return;
+        }
+
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        try
+        {
+            ToggleBusy(true);
+            ValidateCustomColors();
+            CommitUploadMetadata();
+            SaveManifestEdits();
+
             var scan = _scan;
             var selected = _clips.Where(c => c.IsSelected).ToList();
-            var url = UrlBox.Text.Trim();
+            var fallbackUrl = UrlBox.Text.Trim();
             var language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "id";
             var isCondensed = _manifest?.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase) == true;
             var useSubtitles = isCondensed
@@ -435,6 +531,7 @@ public partial class MainWindow : Window
             if (useNarration && selected.Any(clip => clip.KeptSegments.Count == 0
                     || clip.KeptSegments.Any(segment => string.IsNullOrWhiteSpace(segment.Narration))))
                 throw new InvalidOperationException("The manifest does not include narration for every segment. Copy the Gemini prompt again with narration enabled, then import the updated manifest.");
+
             var subtitleSource = isCondensed ? "whisper" : SelectedText(SubtitleSourceBox, "auto");
             var preserveSourceAspect = isCondensed && SelectedText(CondensedAspectBox, "source") == "source";
             var useFourByFiveFrame = isCondensed && !preserveSourceAspect;
@@ -442,17 +539,24 @@ public partial class MainWindow : Window
             var ttsOptions = ReadTtsOptions();
             if (!string.IsNullOrWhiteSpace(framePath) && !File.Exists(framePath))
                 throw new FileNotFoundException("The selected PNG frame could not be found. Select it again or clear it from the panel.", framePath);
+
             var outputFolder = OutputBox.Text;
             var style = ReadStyle();
+            var useThumbnail = FlowUseThumbnailCheckBox?.IsChecked != false;
             var thumbnailStyle = ReadThumbnailHookStyle();
+            thumbnailStyle.HookEnabled = useThumbnail && thumbnailStyle.HookEnabled;
+
             var performance = _settings.Performance ?? new RenderPerformanceOptions();
             var maxParallel = performance.ResolveParallelClips(selected.Count);
-            WorkProgress.IsIndeterminate = false; WorkProgress.Value = 0;
+            WorkProgress.IsIndeterminate = false;
+            WorkProgress.Value = 0;
             var batchStarted = DateTime.Now;
             var completedCount = 0;
+
             SetStatus(maxParallel > 1
-                ? $"STATUS: Rendering {selected.Count} clips in parallel ({maxParallel} concurrent workers)..."
-                : $"STATUS: Rendering clip 1/{selected.Count}: {selected[0].Name}.");
+                ? $"STATUS: Rendering {selected.Count} final MP4 clips in parallel ({maxParallel} workers, Thumbnail/Hook: {(useThumbnail ? "ON" : "OFF")})..."
+                : $"STATUS: Rendering final MP4 clip 1/{selected.Count}: {selected[0].Name} (Thumbnail/Hook: {(useThumbnail ? "ON" : "OFF")}).");
+            FlowStatusText.Text = $"Merender {selected.Count} video final ke {outputFolder}...";
             WorkProgress.IsIndeterminate = true;
 
             using var gate = new SemaphoreSlim(maxParallel, maxParallel);
@@ -461,7 +565,7 @@ public partial class MainWindow : Window
                 await gate.WaitAsync(cts.Token);
                 try
                 {
-                    var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? url : clip.SourceUrl;
+                    var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? fallbackUrl : clip.SourceUrl;
                     var clipScan = string.IsNullOrWhiteSpace(clip.SourceTitle)
                         ? scan
                         : new ScanResult
@@ -470,8 +574,38 @@ public partial class MainWindow : Window
                             Duration = clip.SourceDurationSeconds ?? 0,
                             TranscriptSource = scan.TranscriptSource
                         };
+
+                    var renderClip = new ClipCandidate
+                    {
+                        Name = clip.Name,
+                        Start = clip.Start,
+                        End = clip.End,
+                        HeroFrameSeconds = clip.HeroFrameSeconds,
+                        SecondaryFrameSeconds = clip.SecondaryFrameSeconds,
+                        ThumbnailHook = useThumbnail ? clip.ThumbnailHook : string.Empty,
+                        ThumbnailFontName = clip.ThumbnailFontName,
+                        EnableOpeningMotion = useThumbnail && clip.EnableOpeningMotion,
+                        EnableColdOpenVo = useThumbnail && clip.EnableColdOpenVo,
+                        OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                        OpeningTransitionPreset = clip.OpeningTransitionPreset,
+                        PreserveFullFrame = clip.PreserveFullFrame,
+                        IsSelected = clip.IsSelected,
+                        Hook = clip.Hook,
+                        Reason = clip.Reason,
+                        Caption = clip.Caption,
+                        Hashtags = clip.Hashtags,
+                        YouTubeTitle = clip.YouTubeTitle,
+                        YouTubeDescription = clip.YouTubeDescription,
+                        PublishDay = clip.PublishDay,
+                        PublishSlot = clip.PublishSlot,
+                        SourceUrl = clip.SourceUrl,
+                        SourceTitle = clip.SourceTitle,
+                        SourceDurationSeconds = clip.SourceDurationSeconds,
+                        KeptSegments = clip.KeptSegments
+                    };
+
                     var progress = new Progress<JobProgress>(p => OnRenderProgress(p, index, selected.Count));
-                    var file = await RenderViaCliAsync(clipUrl, clipScan, clip, style, thumbnailStyle, outputFolder, language, subtitleSource,
+                    var file = await RenderViaCliAsync(clipUrl, clipScan, renderClip, style, thumbnailStyle, outputFolder, language, subtitleSource,
                         framePath, useSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, performance, progress, cts.Token);
                     var done = Interlocked.Increment(ref completedCount);
                     await Dispatcher.InvokeAsync(() =>
@@ -479,11 +613,13 @@ public partial class MainWindow : Window
                         WorkProgress.IsIndeterminate = false;
                         WorkProgress.Value = done * 100.0 / selected.Count;
                         AddRenderedClipToUploadQueue(file, clip);
+                        _flowLastOutputPath = file;
+                        FlowOpenOutputButton.IsEnabled = true;
                         WriteLog($"Completed ({done}/{selected.Count}): {file}");
                         if (done < selected.Count)
                         {
                             var eta = TimeSpan.FromSeconds((DateTime.Now - batchStarted).TotalSeconds / done * (selected.Count - done));
-                            SetStatus($"STATUS: Completed {done}/{selected.Count} clips. Estimated batch time remaining: {eta:mm\\:ss}.");
+                            SetStatus($"STATUS: Completed {done}/{selected.Count} clips. Estimated batch time remaining: {eta:mm\x3A ss}.");
                         }
                     });
                 }
@@ -498,6 +634,7 @@ public partial class MainWindow : Window
             SetStatus(isCondensed
                 ? "STATUS: Condensed video created and added to the YouTube queue."
                 : $"STATUS: Created {selected.Count} clips and added them to the YouTube queue.");
+            FlowStatusText.Text = $"Selesai merender {selected.Count} video final ke {outputFolder}.";
             WpfMessageBox.Show(isCondensed
                 ? $"Condensed video created.\n\n{OutputBox.Text}"
                 : $"Created {selected.Count} clips.\n\n{OutputBox.Text}", "Clipper 98", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -505,11 +642,13 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
             SetStatus("STATUS: Rendering canceled.", true);
+            FlowStatusText.Text = "Render video final dibatalkan.";
             WriteLog("Rendering canceled.");
         }
         catch (Exception ex)
         {
             SetStatus("STATUS: Rendering failed.", true);
+            FlowStatusText.Text = $"ERROR render: {ex.Message}";
             WriteLog("ERROR: " + ex.Message);
             WpfMessageBox.Show(ex.Message, "Clipper 98", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -595,7 +734,9 @@ public partial class MainWindow : Window
             ThumbnailHook = clip.ThumbnailHook,
             ThumbnailFont = clip.ThumbnailFontName,
             EnableOpeningMotion = clip.EnableOpeningMotion,
+            EnableColdOpenVo = clip.EnableColdOpenVo,
             OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+            OpeningTransitionPreset = clip.OpeningTransitionPreset,
             UseSubtitles = useSubtitles,
             UseNarration = useNarration,
             TtsOptions = ttsOptions,
@@ -717,7 +858,9 @@ public partial class MainWindow : Window
             ThumbnailHookBox.Text = string.Empty;
             HeroFrameTimeBox.Text = "00:00:00";
             OpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
+            ColdOpenVoCheckBox.IsChecked = _settings.EnableColdOpenVo;
             SetCombo(OpeningMotionDurationBox, (_settings.OpeningMotionDurationSeconds > 0 ? _settings.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
+            SetCombo(OpeningTransitionPresetBox, string.IsNullOrWhiteSpace(_settings.OpeningTransitionPreset) ? "smoothleft" : _settings.OpeningTransitionPreset);
             SetThumbnailFont(_settings.ThumbnailHookStyle?.FontName ?? _settings.ThumbnailFontName,
                 _settings.ThumbnailHookStyle?.FontFilePath);
             _updatingClipControls = false;
@@ -743,7 +886,9 @@ public partial class MainWindow : Window
         var heroSec = clip.HeroFrameSeconds ?? clip.Start;
         HeroFrameTimeBox.Text = TimeSpan.FromSeconds(heroSec).ToString(@"hh\:mm\:ss");
         OpeningMotionCheckBox.IsChecked = clip.EnableOpeningMotion;
+        ColdOpenVoCheckBox.IsChecked = clip.EnableColdOpenVo;
         SetCombo(OpeningMotionDurationBox, (clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0).ToString("0.0", Inv) + "s");
+        SetCombo(OpeningTransitionPresetBox, string.IsNullOrWhiteSpace(clip.OpeningTransitionPreset) ? "smoothleft" : clip.OpeningTransitionPreset);
         SetThumbnailFont(_settings.ThumbnailHookStyle?.FontName ?? _settings.ThumbnailFontName,
             _settings.ThumbnailHookStyle?.FontFilePath);
         TimestampEditPanel.Visibility = clip.KeptSegments.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -2458,6 +2603,7 @@ public partial class MainWindow : Window
         SetThumbnailFont(string.IsNullOrWhiteSpace(style.FontName) ? "Anton" : style.FontName, style.FontFilePath);
         ThumbnailHookEnabledCheckBox.IsChecked = style.HookEnabled;
         SetCombo(OpeningAnimationPresetBox, string.IsNullOrWhiteSpace(style.OpeningAnimationPreset) ? "pop" : style.OpeningAnimationPreset);
+        SetCombo(OpeningTransitionPresetBox, string.IsNullOrWhiteSpace(style.OpeningTransitionPreset) ? "smoothleft" : style.OpeningTransitionPreset);
         ThumbnailFontSizeSlider.Value = Math.Clamp(style.FontSize, (int)ThumbnailFontSizeSlider.Minimum, (int)ThumbnailFontSizeSlider.Maximum);
         ThumbnailFirstLineColorBox.Text = style.FirstLineColor;
         ThumbnailSecondLineColorBox.Text = style.SecondLineColor;
@@ -2493,7 +2639,8 @@ public partial class MainWindow : Window
         BadgeShape = style.BadgeShape,
         LineSpacing = style.LineSpacing,
         PositionY = style.PositionY,
-        OpeningAnimationPreset = style.OpeningAnimationPreset
+        OpeningAnimationPreset = style.OpeningAnimationPreset,
+        OpeningTransitionPreset = style.OpeningTransitionPreset
     };
 
     private ThumbnailHookStyle ReadThumbnailHookStyle() => new()
@@ -2516,7 +2663,8 @@ public partial class MainWindow : Window
         BadgeShape = SelectedText(ThumbnailBadgeShapeBox, "rounded"),
         LineSpacing = 8,
         PositionY = (int)(ThumbnailPositionSlider?.Value ?? 565),
-        OpeningAnimationPreset = SelectedText(OpeningAnimationPresetBox, "pop")
+        OpeningAnimationPreset = SelectedText(OpeningAnimationPresetBox, "pop"),
+        OpeningTransitionPreset = SelectedText(OpeningTransitionPresetBox, "smoothleft")
     };
 
     private static string ReadHexColor(System.Windows.Controls.TextBox? box, string fallback)
@@ -2556,7 +2704,10 @@ public partial class MainWindow : Window
         ThumbnailFontBox.IsEnabled = hasHook && _cts is null;
         ThumbnailStylePanel.IsEnabled = hasHook && _cts is null;
         OpeningMotionCheckBox.IsEnabled = hasHook && _cts is null;
-        OpeningMotionDurationBox.IsEnabled = hasHook && OpeningMotionCheckBox.IsChecked == true && _cts is null;
+        var openingActive = hasHook && OpeningMotionCheckBox.IsChecked == true && _cts is null;
+        OpeningMotionDurationBox.IsEnabled = openingActive;
+        ColdOpenVoCheckBox.IsEnabled = openingActive;
+        OpeningTransitionPresetBox.IsEnabled = openingActive;
         var hasBadge = ThumbnailBadgeCheckBox.IsChecked == true;
         ThumbnailBadgeColorBox.IsEnabled = hasBadge;
     }
@@ -2929,9 +3080,13 @@ public partial class MainWindow : Window
         PreviewModeBox.IsEnabled = !busy;
         HeroFrameTimeBox.IsEnabled = !busy;
         OpeningMotionCheckBox.IsEnabled = !busy;
+        ColdOpenVoCheckBox.IsEnabled = !busy;
         OpeningMotionDurationBox.IsEnabled = !busy;
+        OpeningTransitionPresetBox.IsEnabled = !busy;
         YouTubeMetadataExpander.IsEnabled = !busy;
         RenderButton.IsEnabled = !busy && ClipList.SelectedItem is not null;
+        if (FlowRenderVideoButton is not null) FlowRenderVideoButton.IsEnabled = !busy && _clips.Any(c => c.IsSelected);
+        if (FlowUseThumbnailCheckBox is not null) FlowUseThumbnailCheckBox.IsEnabled = !busy;
         ClearOutputFolderButton.IsEnabled = !busy;
         CancelButton.IsEnabled = busy;
         SetupButton.IsEnabled = !busy;
@@ -2957,9 +3112,12 @@ public partial class MainWindow : Window
             _manifest.YouTubeTitle = first?.YouTubeTitle ?? string.Empty;
             _manifest.YouTubeDescription = first?.YouTubeDescription ?? string.Empty;
             _manifest.HeroFrameSeconds = first?.HeroFrameSeconds;
+            _manifest.SecondaryFrameSeconds = first?.SecondaryFrameSeconds;
             _manifest.ThumbnailHook = first?.ThumbnailHook ?? string.Empty;
             _manifest.ThumbnailFont = first?.ThumbnailFontName ?? "Anton";
+            _manifest.EnableColdOpenVo = first?.EnableColdOpenVo ?? true;
             _manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 3.0;
+            _manifest.OpeningTransitionPreset = first?.OpeningTransitionPreset ?? "smoothleft";
         }
         else
         {
@@ -2969,10 +3127,13 @@ public partial class MainWindow : Window
                 StartSeconds = clip.Start,
                 EndSeconds = clip.End,
                 HeroFrameSeconds = clip.HeroFrameSeconds,
+                SecondaryFrameSeconds = clip.SecondaryFrameSeconds,
                 ThumbnailHook = clip.ThumbnailHook,
                 ThumbnailFont = clip.ThumbnailFontName,
                 EnableOpeningMotion = clip.EnableOpeningMotion,
+                EnableColdOpenVo = clip.EnableColdOpenVo,
                 OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                OpeningTransitionPreset = clip.OpeningTransitionPreset,
                 PreserveFullFrame = clip.PreserveFullFrame,
                 Selected = clip.IsSelected,
                 Hook = clip.Hook,
@@ -3069,10 +3230,34 @@ public partial class MainWindow : Window
         var isChecked = OpeningMotionCheckBox.IsChecked == true;
         _settings.EnableOpeningMotion = isChecked;
         SettingsStore.Save(_settings);
+        UpdateThumbnailStyleControlStates();
         if (ClipList.SelectedItem is not ClipCandidate clip) return;
         clip.EnableOpeningMotion = isChecked;
         SaveManifestEdits();
-        UpdateThumbnailStyleControlStates();
+    }
+
+    private void ColdOpenVo_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_windowReady || _updatingClipControls) return;
+        var isChecked = ColdOpenVoCheckBox.IsChecked == true;
+        _settings.EnableColdOpenVo = isChecked;
+        SettingsStore.Save(_settings);
+        if (ClipList.SelectedItem is not ClipCandidate clip) return;
+        clip.EnableColdOpenVo = isChecked;
+        SaveManifestEdits();
+    }
+
+    private void OpeningTransitionPreset_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_windowReady || _updatingClipControls) return;
+        var preset = SelectedText(OpeningTransitionPresetBox, "smoothleft");
+        _settings.OpeningTransitionPreset = preset;
+        if (_settings.ThumbnailHookStyle is not null)
+            _settings.ThumbnailHookStyle.OpeningTransitionPreset = preset;
+        SettingsStore.Save(_settings);
+        if (ClipList.SelectedItem is not ClipCandidate clip) return;
+        clip.OpeningTransitionPreset = preset;
+        SaveManifestEdits();
     }
 
     private void SetStatus(string message, bool error = false)
@@ -3308,10 +3493,88 @@ public partial class MainWindow : Window
 
     private void SyncFlowManifestFromEditor()
     {
-        if (string.IsNullOrWhiteSpace(_manifestPath) || !File.Exists(_manifestPath)) return;
-        LoadFlowManifest(_manifestPath, OutputBox.Text.Trim());
+        if (!string.IsNullOrWhiteSpace(_manifestPath) && File.Exists(_manifestPath))
+        {
+            LoadFlowManifest(_manifestPath, OutputBox.Text.Trim());
+            return;
+        }
+
+        if (_clips.Count == 0) return;
+
+        var selectedClips = _clips.Where(c => c.IsSelected).ToList();
+        if (selectedClips.Count == 0) return;
+
+        var outputFolder = OutputBox.Text.Trim();
+        var baseDir = !string.IsNullOrWhiteSpace(outputFolder) && Directory.Exists(outputFolder)
+            ? outputFolder
+            : Environment.CurrentDirectory;
+
+        _flowClips.Clear();
+        for (int i = 0; i < selectedClips.Count; i++)
+        {
+            var clip = selectedClips[i];
+            var clipUrl = string.IsNullOrWhiteSpace(clip.SourceUrl) ? UrlBox.Text.Trim() : clip.SourceUrl;
+            var stagedHero = !string.IsNullOrWhiteSpace(clipUrl)
+                ? _renderCache.GetStagedHeroFramePath(clipUrl, clip.Name, clip.Start, clip.End)
+                : string.Empty;
+            var heroPath = File.Exists(stagedHero)
+                ? stagedHero
+                : ResolveHeroFramePath(baseDir, i + 1, $"{i + 1:D2}_{clip.Name}", clip.SourceTitle ?? _scan?.Title, clip);
+            var prompt = !string.IsNullOrWhiteSpace(clip.FlowPrompt)
+                ? clip.FlowPrompt.Trim()
+                : BuildFallbackFlowPrompt(clip.Hook, clip.ThumbnailHook);
+
+            _flowClips.Add(new FlowThumbnailClipItem
+            {
+                Title = !string.IsNullOrWhiteSpace(clip.YouTubeTitle) ? clip.YouTubeTitle : clip.Name,
+                HeroImagePath = heroPath,
+                Prompt = prompt,
+                UseHeroFrame = clip.FlowUseHeroFrame,
+                Status = File.Exists(heroPath) ? "Hero frame ready" : "Waiting for hero frame"
+            });
+        }
+
+        FlowClipsList.ItemsSource = null;
+        FlowClipsList.ItemsSource = _flowClips;
+        if (_flowClips.Count > 0 && FlowClipsList.SelectedIndex < 0)
+            FlowClipsList.SelectedIndex = 0;
+        FlowStatusText.Text = $"Synced {_flowClips.Count} selected clip(s) from Editor.";
     }
 
+    private void FlowClipsList_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Delete)
+        {
+            RemoveSelectedFlowClip();
+            e.Handled = true;
+        }
+    }
+
+    private void FlowRemoveClipMenuItem_Click(object sender, RoutedEventArgs e) => RemoveSelectedFlowClip();
+
+    private void FlowRemoveSingleItemButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.DataContext is FlowThumbnailClipItem item)
+        {
+            FlowClipsList.SelectedItem = item;
+            RemoveSelectedFlowClip();
+        }
+    }
+    private void RemoveSelectedFlowClip()
+    {
+        if (FlowClipsList.SelectedItem is not FlowThumbnailClipItem item) return;
+        var idx = _flowClips.IndexOf(item);
+        if (idx < 0) return;
+
+        _flowClips.RemoveAt(idx);
+        FlowClipsList.ItemsSource = null;
+        FlowClipsList.ItemsSource = _flowClips;
+
+        if (_flowClips.Count > 0)
+            FlowClipsList.SelectedIndex = Math.Min(idx, _flowClips.Count - 1);
+
+        FlowStatusText.Text = $"Removed clip from list ({_flowClips.Count} remaining).";
+    }
     private void FlowImportManifestButton_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new WpfOpenFileDialog
@@ -3400,20 +3663,31 @@ public partial class MainWindow : Window
             var selectedClips = loaded.Clips.Where(c => c.IsSelected).ToList();
             var selectedRaw = loaded.Manifest.ClipsData.Where(c => c.Selected).ToList();
 
+            var sourcesById = loaded.Manifest.Sources
+                .Where(s => !string.IsNullOrWhiteSpace(s.SourceId))
+                .ToDictionary(s => s.SourceId, StringComparer.OrdinalIgnoreCase);
+
             if (selectedRaw.Count > 0)
             {
                 for (int i = 0; i < selectedRaw.Count; i++)
                 {
                     var raw = selectedRaw[i];
                     var matchedClip = i < selectedClips.Count ? selectedClips[i] : null;
-                    var sourceTitle = matchedClip?.SourceTitle ?? loaded.Manifest.Source.Title;
+                    sourcesById.TryGetValue(raw.SourceId ?? string.Empty, out var rawSource);
+                    var clipUrl = matchedClip?.SourceUrl ?? rawSource?.Url ?? loaded.Manifest.Source.Url ?? string.Empty;
+                    var sourceTitle = matchedClip?.SourceTitle ?? rawSource?.Title ?? loaded.Manifest.Source.Title;
                     var title = !string.IsNullOrWhiteSpace(raw.YouTubeTitle) ? raw.YouTubeTitle : (!string.IsNullOrWhiteSpace(raw.Hook) ? raw.Hook : raw.Id);
                     var safeBase = SanitizeFileName(title);
-                    var heroPath = ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, matchedClip);
-                    var prompt = false
+                    var stagedHero = !string.IsNullOrWhiteSpace(clipUrl)
+                        ? _renderCache.GetStagedHeroFramePath(clipUrl, raw.Id, raw.StartSeconds, raw.EndSeconds)
+                        : string.Empty;
+                    var heroPath = File.Exists(stagedHero)
+                        ? stagedHero
+                        : ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, matchedClip);
+                    var prompt = !string.IsNullOrWhiteSpace(raw.FlowPrompt)
                         ? raw.FlowPrompt.Trim()
                         : BuildFallbackFlowPrompt(raw.Hook, raw.ThumbnailHook);
-                    var useHero = true;
+                    var useHero = raw.FlowUseHeroFrame ?? true;
                     _flowClips.Add(new FlowThumbnailClipItem
                     {
                         Title = title,
@@ -3429,10 +3703,16 @@ public partial class MainWindow : Window
                 for (int i = 0; i < selectedClips.Count; i++)
                 {
                     var clip = selectedClips[i];
+                    var clipUrl = !string.IsNullOrWhiteSpace(clip.SourceUrl) ? clip.SourceUrl : (loaded.Manifest.Source.Url ?? string.Empty);
                     var sourceTitle = string.IsNullOrWhiteSpace(clip.SourceTitle) ? loaded.Manifest.Source.Title : clip.SourceTitle;
                     var title = clip.DisplayTitle;
                     var safeBase = SanitizeFileName(title);
-                    var heroPath = ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, clip);
+                    var stagedHero = !string.IsNullOrWhiteSpace(clipUrl)
+                        ? _renderCache.GetStagedHeroFramePath(clipUrl, clip.Name, clip.Start, clip.End)
+                        : string.Empty;
+                    var heroPath = File.Exists(stagedHero)
+                        ? stagedHero
+                        : ResolveHeroFramePath(baseDir, i + 1, safeBase, sourceTitle, clip);
                     _flowClips.Add(new FlowThumbnailClipItem
                     {
                         Title = title,

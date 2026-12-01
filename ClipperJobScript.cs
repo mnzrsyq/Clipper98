@@ -55,9 +55,12 @@ public static class ClipperJobScript
             manifest.YouTubeTitle = first?.YouTubeTitle ?? string.Empty;
             manifest.YouTubeDescription = first?.YouTubeDescription ?? string.Empty;
             manifest.HeroFrameSeconds = first?.HeroFrameSeconds;
+            manifest.SecondaryFrameSeconds = first?.SecondaryFrameSeconds;
             manifest.ThumbnailHook = first?.ThumbnailHook ?? string.Empty;
             manifest.ThumbnailFont = first?.ThumbnailFontName ?? "Anton";
+            manifest.EnableColdOpenVo = first?.EnableColdOpenVo ?? true;
             manifest.OpeningMotionDurationSeconds = first?.OpeningMotionDurationSeconds ?? 3.0;
+            manifest.OpeningTransitionPreset = first?.OpeningTransitionPreset ?? "smoothleft";
         }
         else
         {
@@ -68,11 +71,16 @@ public static class ClipperJobScript
                 StartSeconds = clip.Start,
                 EndSeconds = clip.End,
                 HeroFrameSeconds = clip.HeroFrameSeconds,
+                SecondaryFrameSeconds = clip.SecondaryFrameSeconds,
                 ThumbnailHook = clip.ThumbnailHook,
                 ThumbnailFont = clip.ThumbnailFontName,
                 EnableOpeningMotion = clip.EnableOpeningMotion,
+                EnableColdOpenVo = clip.EnableColdOpenVo,
                 OpeningMotionDurationSeconds = clip.OpeningMotionDurationSeconds,
+                OpeningTransitionPreset = clip.OpeningTransitionPreset,
                 PreserveFullFrame = clip.PreserveFullFrame,
+                FlowPrompt = clip.FlowPrompt,
+                FlowUseHeroFrame = clip.FlowUseHeroFrame,
                 Selected = clip.IsSelected,
                 Hook = clip.Hook,
                 Reason = clip.Reason,
@@ -193,12 +201,15 @@ public static class ClipperJobScript
                     Start = lead,
                     End = tail,
                     HeroFrameSeconds = manifest.HeroFrameSeconds ?? lead,
+                    SecondaryFrameSeconds = manifest.SecondaryFrameSeconds,
                     ThumbnailHook = !string.IsNullOrWhiteSpace(manifest.ThumbnailHook)
                         ? manifest.ThumbnailHook
                         : (string.IsNullOrWhiteSpace(manifest.CondensedSummary) ? "RINGKASAN VIDEO" : manifest.CondensedSummary),
                     ThumbnailFontName = !string.IsNullOrWhiteSpace(manifest.ThumbnailFont) ? manifest.ThumbnailFont : "Anton",
-                    EnableOpeningMotion = true,
+                    EnableOpeningMotion = manifest.EnableOpeningMotion ?? true,
+                    EnableColdOpenVo = manifest.EnableColdOpenVo ?? true,
                     OpeningMotionDurationSeconds = manifest.OpeningMotionDurationSeconds ?? 3.0,
+                    OpeningTransitionPreset = !string.IsNullOrWhiteSpace(manifest.OpeningTransitionPreset) ? manifest.OpeningTransitionPreset : "smoothleft",
                     PreserveFullFrame = false,
                     Hook = string.IsNullOrWhiteSpace(manifest.CondensedSummary) ? "Condensed video" : manifest.CondensedSummary,
                     Reason = $"{orderedSegments.Count} segments retained · output about {TimeSpan.FromSeconds(keptDuration):hh\\:mm\\:ss}",
@@ -240,11 +251,16 @@ public static class ClipperJobScript
                 Start = item.StartSeconds,
                 End = item.EndSeconds,
                 HeroFrameSeconds = item.HeroFrameSeconds ?? (item.StartSeconds + (item.EndSeconds - item.StartSeconds) / 2.0),
+                SecondaryFrameSeconds = item.SecondaryFrameSeconds,
                 ThumbnailHook = !string.IsNullOrWhiteSpace(item.ThumbnailHook) ? item.ThumbnailHook : item.Hook,
                 ThumbnailFontName = !string.IsNullOrWhiteSpace(item.ThumbnailFont) ? item.ThumbnailFont : "Anton",
                 EnableOpeningMotion = item.EnableOpeningMotion ?? true,
+                EnableColdOpenVo = item.EnableColdOpenVo ?? true,
                 OpeningMotionDurationSeconds = item.OpeningMotionDurationSeconds ?? 3.0,
+                OpeningTransitionPreset = !string.IsNullOrWhiteSpace(item.OpeningTransitionPreset) ? item.OpeningTransitionPreset : "smoothleft",
                 PreserveFullFrame = item.PreserveFullFrame ?? false,
+                FlowPrompt = item.FlowPrompt ?? string.Empty,
+                FlowUseHeroFrame = item.FlowUseHeroFrame ?? true,
                 IsSelected = item.Selected,
                 Hook = item.Hook,
                 Reason = item.Reason,
@@ -344,7 +360,7 @@ public static class ClipperJobScript
     {
         manifest = new ClipperJobManifest();
         clips = [];
-        var property = Regex.Match(literal, "[\\\"']clips_data[\\\"']\\s*:\\s*\\[", RegexOptions.IgnoreCase);
+        var property = Regex.Match(literal, "[\"']clips_data[\"']\\s*:\\s*\\[", RegexOptions.IgnoreCase);
         if (!property.Success) return false;
 
         var arrayStart = property.Index + property.Length - 1;
@@ -400,14 +416,14 @@ public static class ClipperJobScript
 
             var start = index;
             var objectDepth = 0;
-            var quote = '\0';
+            var quote = ' ';
             var tripleQuoted = false;
             var escaped = false;
             var complete = false;
             for (; index < source.Length; index++)
             {
                 var ch = source[index];
-                if (quote != '\0')
+                if (quote != ' ')
                 {
                     if (escaped) { escaped = false; continue; }
                     if (ch == '\\') { escaped = true; continue; }
@@ -415,12 +431,12 @@ public static class ClipperJobScript
                     if (tripleQuoted && index + 2 < source.Length && source[index + 1] == quote && source[index + 2] == quote)
                     {
                         index += 2;
-                        quote = '\0';
+                        quote = ' ';
                         tripleQuoted = false;
                     }
                     else if (!tripleQuoted)
                     {
-                        quote = '\0';
+                        quote = ' ';
                     }
                     continue;
                 }
@@ -584,8 +600,5 @@ public static class ClipperJobScript
         return result.ToString();
     }
 
-    private static bool IsYouTubeUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttps
-        && uri.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be" or "www.youtube-nocookie.com";
+    private static bool IsYouTubeUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be" or "www.youtube-nocookie.com";
 }

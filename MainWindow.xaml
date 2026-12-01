@@ -1,4 +1,4 @@
-﻿<Window x:Class="Clipper98.MainWindow"
+<Window x:Class="Clipper98.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Clipper98"
@@ -363,10 +363,10 @@
                   </StackPanel>
                 </Expander>
                 <DockPanel Margin="0,8,0,2">
-                  <CheckBox x:Name="OpeningMotionCheckBox" Content="Opening Video Motion Composite" IsChecked="True" VerticalAlignment="Center" Checked="OpeningMotion_Changed" Unchecked="OpeningMotion_Changed" ToolTip="Tambahkan animasi motion pop-in hook di awal video klip" />
+                  <CheckBox x:Name="OpeningMotionCheckBox" Content="Cold-Open Hook Composite" IsChecked="True" VerticalAlignment="Center" Checked="OpeningMotion_Changed" Unchecked="OpeningMotion_Changed" ToolTip="Tambahkan cuplikan Cold-Open Hook di awal video sebelum video utama" />
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock Text="Durasi:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                    <ComboBox x:Name="OpeningMotionDurationBox" Width="68" Height="26" MinHeight="22" SelectionChanged="OpeningMotionDuration_Changed" ToolTip="Durasi animasi opening motion hook (default 3.0s)">
+                    <ComboBox x:Name="OpeningMotionDurationBox" Width="68" Height="26" MinHeight="22" SelectionChanged="OpeningMotionDuration_Changed" ToolTip="Durasi minimum cold-open hook (otomatis menyesuaikan jika VO lebih panjang)">
                       <ComboBoxItem Content="1.5s" Tag="1.5" />
                       <ComboBoxItem Content="2.0s" Tag="2.0" />
                       <ComboBoxItem Content="2.5s" Tag="2.5" />
@@ -375,7 +375,18 @@
                     </ComboBox>
                   </StackPanel>
                 </DockPanel>
-                <TextBlock Text="Jika aktif, cover thumbnail statis diekstrak dari puncak animasi Video Motion Composite. Jika mati, diambil dari hero frame video asli." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="18,0,0,6" />
+                <CheckBox x:Name="ColdOpenVoCheckBox" Content="Cold-Open Hook Voice-Over (TTS)" IsChecked="True" Margin="18,4,0,4" Checked="ColdOpenVo_Changed" Unchecked="ColdOpenVo_Changed" ToolTip="Bacakan teks hook lewat TTS pada pembuka video lalu transisi ke video utama" />
+                <DockPanel Margin="18,2,0,4">
+                  <TextBlock Text="TRANSISI KE VIDEO UTAMA" FontWeight="Bold" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <ComboBox x:Name="OpeningTransitionPresetBox" SelectedIndex="0" SelectionChanged="OpeningTransitionPreset_Changed" ToolTip="Animasi transisi antara Cold-Open Hook + VO menuju video utama">
+                    <ComboBoxItem Content="Whip Left (Smooth Left)" Tag="smoothleft" />
+                    <ComboBoxItem Content="Whip Right (Smooth Right)" Tag="smoothright" />
+                    <ComboBoxItem Content="Flash White (Kilatan)" Tag="fadewhite" />
+                    <ComboBoxItem Content="Zoom-In Cut (Punchy)" Tag="zoomin" />
+                    <ComboBoxItem Content="Hard Cut (Tanpa Transisi)" Tag="none" />
+                  </ComboBox>
+                </DockPanel>
+                <TextBlock Text="Cold-Open memutar cuplikan hook dengan VO TTS lalu bertransisi ke video utama sesuai preset di atas." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="18,0,0,6" />
               </StackPanel>
             </Expander>
 
@@ -424,13 +435,21 @@
           </DockPanel>
 
           <GroupBox Grid.Row="2" Grid.Column="0" Header="SELECTED CLIPS (FROM MANIFEST)">
-            <ListBox x:Name="FlowClipsList" SelectionChanged="FlowClipsList_SelectionChanged" BorderThickness="0" Background="Transparent">
+            <ListBox x:Name="FlowClipsList" SelectionChanged="FlowClipsList_SelectionChanged" KeyDown="FlowClipsList_KeyDown" BorderThickness="0" Background="Transparent">
+              <ListBox.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="Remove Selected Clip (Del)" Click="FlowRemoveClipMenuItem_Click" />
+                </ContextMenu>
+              </ListBox.ContextMenu>
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <StackPanel Margin="4,4">
-                    <TextBlock Text="{Binding Title}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Status}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
-                  </StackPanel>
+                  <DockPanel Margin="4,4" LastChildFill="False">
+                    <Button DockPanel.Dock="Right" Content="X" Width="22" Height="22" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Remove this clip from list" Click="FlowRemoveSingleItemButton_Click" />
+                    <StackPanel DockPanel.Dock="Left" MaxWidth="220">
+                      <TextBlock Text="{Binding Title}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Status}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11" />
+                    </StackPanel>
+                  </DockPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -488,14 +507,18 @@
               <Grid Margin="0,0,0,6">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ToggleButton Grid.Column="0" x:Name="FlowAutoCatchToggle" Content="AUTO-CATCH DOWNLOADS: OFF" Padding="10,4" IsChecked="False" Checked="FlowAutoCatchToggle_Changed" Unchecked="FlowAutoCatchToggle_Changed" />
-                <CheckBox Grid.Column="1" x:Name="FlowAutoNextCheckBox" Content="Auto-next &amp; copy prompt" IsChecked="True" Margin="10,0,10,0" VerticalAlignment="Center" />
-                <Button Grid.Column="2" x:Name="FlowCopyPictureButton" Content="COPY PICTURE" Padding="12,5" MinWidth="118" Margin="0,0,6,0" FontWeight="Bold" Click="FlowCopyPictureButton_Click" />
-                <Button Grid.Column="3" x:Name="FlowGenerateButton" Content="COPY PROMPT" Padding="12,5" MinWidth="118" FontWeight="Bold" Click="FlowCopyPromptButton_Click" />
+                <CheckBox Grid.Column="1" x:Name="FlowUseThumbnailCheckBox" Content="Use Thumbnail / Hook" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="Centang untuk render dengan thumbnail/hook, atau uncheck untuk render video polos tanpa thumbnail." />
+                <CheckBox Grid.Column="2" x:Name="FlowAutoNextCheckBox" Content="Auto-next &amp; copy prompt" IsChecked="True" Margin="10,0,10,0" VerticalAlignment="Center" />
+                <Button Grid.Column="3" x:Name="FlowCopyPictureButton" Content="COPY PICTURE" Padding="10,5" MinWidth="104" Margin="0,0,6,0" FontWeight="Bold" Click="FlowCopyPictureButton_Click" />
+                <Button Grid.Column="4" x:Name="FlowGenerateButton" Content="COPY PROMPT" Padding="10,5" MinWidth="104" Margin="0,0,6,0" FontWeight="Bold" Click="FlowCopyPromptButton_Click" />
+                <Button Grid.Column="5" x:Name="FlowRenderVideoButton" Content="RENDER VIDEO" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Padding="12,5" MinWidth="116" FontWeight="Bold" Click="FlowRenderVideoButton_Click" />
               </Grid>
               <TextBlock x:Name="FlowStatusText" Text="Import a .py manifest or finish Create Video in Tab 1 to auto-sync clips." Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
@@ -628,7 +651,7 @@
         </StackPanel>
         <Button x:Name="OpenFolderButton" Grid.Column="1" Content="OPEN FOLDER" Margin="8,17,0,0" Height="32" Click="OpenFolderButton_Click" />
         <Button x:Name="ClearOutputFolderButton" Grid.Column="2" Content="CLEAR BANK" Margin="8,17,0,0" Height="32" Click="ClearOutputFolderButton_Click" ToolTip="Delete contents inside Content_Bank_Mingguan weekday folders. Keeps the weekday folders and output files." />
-        <Button x:Name="RenderButton" Grid.Column="3" Content="CREATE CLIP" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="RenderButton_Click" IsEnabled="False" />
+        <Button x:Name="RenderButton" Grid.Column="3" Content="PREPARE CACHE" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="PrepareCacheButton_Click" IsEnabled="False" ToolTip="Siapkan dan cache video/frame tanpa merender .mp4 final ke output folder." />
         <Button x:Name="CancelButton" Grid.Column="4" Content="CANCEL" Margin="8,17,0,0" Height="32" Click="CancelButton_Click" IsEnabled="False" />
       </Grid>
     </Border>
