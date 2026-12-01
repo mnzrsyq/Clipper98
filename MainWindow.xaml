@@ -292,8 +292,7 @@
               <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
 
               <TextBlock Text="Google Flow assets downloaded into the output folder are detected automatically." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video/image as opening intro (optional)" IsChecked="False" Margin="0,0,0,6" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
-              <CheckBox x:Name="ThumbnailOpeningMotionCheckBox" Content="Enable Opening Hook Motion on hero frame" IsChecked="True" Margin="0,0,0,10" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
+              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video/image as opening intro (optional)" IsChecked="False" Margin="0,0,0,10" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
               <TextBlock Text="DETECTED ASSET" FontWeight="Bold" Margin="0,0,0,4" />
               <TextBox x:Name="GoogleFlowAssetPathBox" IsReadOnly="True" Margin="0,0,0,8" />
               <StackPanel Orientation="Horizontal">

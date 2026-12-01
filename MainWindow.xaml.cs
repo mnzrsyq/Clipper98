@@ -85,7 +85,6 @@ public partial class MainWindow : Window
         }
         AutoWatchDownloadsCheckBox.IsChecked = _settings.AutoWatchDownloads;
         UseGoogleFlowIntroCheckBox.IsChecked = _settings.UseGoogleFlowIntro;
-        ThumbnailOpeningMotionCheckBox.IsChecked = _settings.EnableOpeningMotion;
         ThumbnailVoEnabledCheckBox.IsChecked = _settings.EnableColdOpenVo;
         if (!string.IsNullOrWhiteSpace(_settings.GoogleFlowAssetPath) && File.Exists(_settings.GoogleFlowAssetPath))
         {
@@ -201,7 +200,7 @@ public partial class MainWindow : Window
         _settings.SmartCropEnabled = SmartCropBox?.IsChecked == true;
         _settings.AutoWatchDownloads = AutoWatchDownloadsCheckBox?.IsChecked == true;
         _settings.UseGoogleFlowIntro = UseGoogleFlowIntroCheckBox?.IsChecked == true;
-        _settings.EnableOpeningMotion = ThumbnailOpeningMotionCheckBox?.IsChecked == true;
+        _settings.EnableOpeningMotion = false;
         _settings.EnableColdOpenVo = ThumbnailVoEnabledCheckBox?.IsChecked == true;
         _settings.GoogleFlowAssetPath = GoogleFlowAssetPathBox?.Text?.Trim() ?? string.Empty;
         SettingsStore.Save(_settings);
@@ -570,7 +569,7 @@ public partial class MainWindow : Window
             var outputFolder = OutputBox.Text;
             var style = ReadStyle();
             var useThumbnail = FlowUseThumbnailCheckBox?.IsChecked != false;
-            var enableOpeningMotion = ThumbnailOpeningMotionCheckBox?.IsChecked == true;
+            var enableOpeningMotion = false;
             var enableThumbnailVo = ThumbnailVoEnabledCheckBox?.IsChecked == true;
             var thumbnailStyle = ReadThumbnailHookStyle();
             thumbnailStyle.HookEnabled = useThumbnail && thumbnailStyle.HookEnabled;
@@ -3025,7 +3024,6 @@ public partial class MainWindow : Window
         MaxLinesBox.IsEnabled = !busy;
         PositionYSlider.IsEnabled = !busy;
         ThumbnailVoEnabledCheckBox.IsEnabled = !busy;
-        ThumbnailOpeningMotionCheckBox.IsEnabled = !busy;
         UseGoogleFlowIntroCheckBox.IsEnabled = !busy;
         AutoWatchDownloadsCheckBox.IsEnabled = !busy;
         RenderButton.IsEnabled = !busy && ClipList.SelectedItem is not null;

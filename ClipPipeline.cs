@@ -214,13 +214,8 @@ public sealed class ClipPipeline
 
         try
         {
-            progress.Report(JobProgress.Stage("Membuat cover thumbnail 9:16 dari hero frame video..."));
-            await ThumbnailComposer.GenerateStaticThumbnailAsync(
-                source, relativeHero, hookText, thumbnailPath, job, cropExpression,
-                clip.PreserveFullFrame, thumbnailStyle, ct, fullFrameSegments);
-            progress.Report(JobProgress.Stage("Cover thumbnail selesai. Memulai render video utama..."));
-
-            if (clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
+            var hasGoogleFlowIntro = useGoogleFlowIntro && !string.IsNullOrWhiteSpace(googleFlowAssetPath) && File.Exists(googleFlowAssetPath);
+            if (!hasGoogleFlowIntro && clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
             {
                 string? coldOpenVoPath = null;
                 string? coldOpenAssPath = null;
@@ -283,20 +278,13 @@ public sealed class ClipPipeline
                 await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
                     useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf);
-
-                progress.Report(JobProgress.Stage("Membuat cover thumbnail 9:16 statis dengan teks hook..."));
-                await ThumbnailComposer.GenerateStaticThumbnailAsync(
-                    source, relativeHero, hookText, thumbnailPath, job, cropExpression,
-                    clip.PreserveFullFrame, thumbnailStyle, ct, fullFrameSegments);
             }
 
-            progress.Report(JobProgress.Stage("Cover thumbnail 9:16 siap: " + Path.GetFileName(thumbnailPath)));
-
-            if (useGoogleFlowIntro && !string.IsNullOrWhiteSpace(googleFlowAssetPath) && File.Exists(googleFlowAssetPath))
+            if (hasGoogleFlowIntro)
             {
                 var introHookText = !string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : hookText;
                 await PrependGoogleFlowIntroAsync(
-                    output, googleFlowAssetPath, introHookText, clip.EnableColdOpenVo, ttsOptions, job, perf, progress, ct);
+                    output, googleFlowAssetPath!, introHookText, clip.EnableColdOpenVo, ttsOptions, job, perf, progress, ct);
                 var metadataTitle = !string.IsNullOrWhiteSpace(clip.YouTubeTitle) ? clip.YouTubeTitle : clip.DisplayTitle;
                 var metadataDescription = clip.YouTubeDescription ?? string.Empty;
                 await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
@@ -305,7 +293,6 @@ public sealed class ClipPipeline
         catch
         {
             TryDeleteFile(output); // jangan tinggalkan mp4 setengah jadi
-            TryDeleteFile(thumbnailPath);
             throw;
         }
 
@@ -604,7 +591,7 @@ public sealed class ClipPipeline
                 baseArgs.AddRange(["-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
 
             baseArgs.AddRange([
-                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0012,1.12)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps={fpsStr},setsar=1,format=yuv420p",
+                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='trunc(1080*(1+0.08*min(t/{durStr},1))/2)*2':h='trunc(1920*(1+0.08*min(t/{durStr},1))/2)*2':eval=frame:flags=bicubic,crop=1080:1920,setsar=1,format=yuv420p",
                 "-af", voPath is not null ? $"aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={voVolStr},apad=whole_dur={durStr},atrim=0:{durStr}" : $"aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{durStr}",
                 "-t", durStr
             ]);
