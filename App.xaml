@@ -53,20 +53,31 @@
     </DrawingImage>
 
     <Style x:Key="ModeIconButtonStyle" TargetType="ToggleButton">
-      <Setter Property="Width" Value="42" />
+      <Setter Property="Width" Value="126" />
       <Setter Property="Height" Value="34" />
-      <Setter Property="Padding" Value="4" />
-      <Setter Property="Margin" Value="0,0,4,0" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="Margin" Value="0,0,6,0" />
       <Setter Property="Background" Value="{DynamicResource FaceBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Focusable" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Trigger>
-        <Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{DynamicResource SelectedBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource TitleBrush}" /><Setter Property="BorderThickness" Value="2" /></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /><Setter Property="Background" Value="{DynamicResource FaceBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /><Setter Property="Cursor" Value="No" /></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{DynamicResource SelectedBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /><Setter Property="Background" Value="{DynamicResource FaceBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /><Setter Property="Opacity" Value="0.5" /><Setter Property="Cursor" Value="No" /></Trigger>
       </Style.Triggers>
     </Style>
 
@@ -81,10 +92,19 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Focusable" Value="True" />
       <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource PressedBrush}" /></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /><Setter Property="Cursor" Value="No" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource FaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /><Setter Property="Opacity" Value="0.5" /><Setter Property="Cursor" Value="No" /></Trigger>
         <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" /><Setter Property="BorderThickness" Value="2" /></Trigger>
       </Style.Triggers>
     </Style>

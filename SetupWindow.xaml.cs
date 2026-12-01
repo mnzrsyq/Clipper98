@@ -5,6 +5,7 @@ namespace Clipper98;
 
 public partial class SetupWindow : Window
 {
+    private readonly System.Windows.Controls.ComboBox RenderPerformanceBox = new();
     private readonly IReadOnlyList<string> _missingComponents;
     private readonly AppSettings _settings;
     private readonly ComponentDownloadService _downloadService = new();
@@ -18,16 +19,7 @@ public partial class SetupWindow : Window
         _settings = settings;
         _settings.Performance ??= new RenderPerformanceOptions();
         NightModeCheckBox.IsChecked = settings.NightMode;
-        var perf = string.IsNullOrWhiteSpace(settings.RenderPerformance) ? "gpu_auto" : settings.RenderPerformance;
-        foreach (System.Windows.Controls.ComboBoxItem item in RenderPerformanceBox.Items)
-        {
-            if (string.Equals(item.Tag?.ToString(), perf, StringComparison.OrdinalIgnoreCase))
-            {
-                RenderPerformanceBox.SelectedItem = item;
-                break;
-            }
-        }
-        if (RenderPerformanceBox.SelectedItem is null) RenderPerformanceBox.SelectedIndex = 0;
+        LoadPerformanceControls(_settings.Performance);
         _themeReady = true;
         ChecksBox.Text = report;
         DownloadMissingButton.Content = missingComponents.Count == 0
@@ -46,6 +38,61 @@ public partial class SetupWindow : Window
         _settings.NightMode = NightModeCheckBox.IsChecked == true;
         SettingsStore.Save(_settings);
         ThemeManager.Apply(_settings.NightMode);
+    }
+
+    private void LoadPerformanceControls(RenderPerformanceOptions perf)
+    {
+        SelectComboTag(EncoderModeBox, perf.EncoderMode, "auto");
+        SelectComboTag(ParallelClipsBox, perf.ParallelClips.ToString(), "0");
+        SelectComboTag(ThreadsPerRenderBox, perf.ThreadsPerRender.ToString(), "0");
+        SelectComboTag(ProcessPriorityBox, perf.ProcessPriority, "above_normal");
+        SelectComboTag(CpuPresetBox, perf.CpuPreset, "ultrafast");
+    }
+
+    private void SavePerformanceFromControls()
+    {
+        _settings.Performance ??= new RenderPerformanceOptions();
+        _settings.Performance.EncoderMode = SelectedTag(EncoderModeBox, "auto");
+        _settings.Performance.ParallelClips = int.TryParse(SelectedTag(ParallelClipsBox, "0"), out var p) ? p : 0;
+        _settings.Performance.ThreadsPerRender = int.TryParse(SelectedTag(ThreadsPerRenderBox, "0"), out var t) ? t : 0;
+        _settings.Performance.ProcessPriority = SelectedTag(ProcessPriorityBox, "above_normal");
+        _settings.Performance.CpuPreset = SelectedTag(CpuPresetBox, "ultrafast");
+        SettingsStore.Save(_settings);
+    }
+
+    private static void SelectComboTag(System.Windows.Controls.ComboBox box, string? tag, string fallback)
+    {
+        var target = string.IsNullOrWhiteSpace(tag) ? fallback : tag.Trim();
+        foreach (System.Windows.Controls.ComboBoxItem item in box.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedItem = item;
+                return;
+            }
+        }
+        if (box.Items.Count > 0) box.SelectedIndex = 0;
+    }
+
+    private static string SelectedTag(System.Windows.Controls.ComboBox box, string fallback) =>
+        (box.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString() ?? fallback;
+
+    private void MaxPowerPresetButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        _themeReady = false;
+        SelectComboTag(EncoderModeBox, "auto", "auto");
+        SelectComboTag(ParallelClipsBox, "4", "4");
+        SelectComboTag(ThreadsPerRenderBox, "0", "0");
+        SelectComboTag(ProcessPriorityBox, "high", "high");
+        SelectComboTag(CpuPresetBox, "ultrafast", "ultrafast");
+        _themeReady = true;
+        SavePerformanceFromControls();
+    }
+
+    private void PerformanceControl_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!_themeReady) return;
+        SavePerformanceFromControls();
     }
 
     private void RenderPerformance_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

@@ -175,7 +175,7 @@ public static class CaptionWriter
     private static string AnimationTags(CaptionStyle style, int centerY, bool isPhraseContinuation = false)
     {
         var preset = (style.AnimationPreset ?? "pop").Trim().ToLowerInvariant();
-        var glow = style.ShadowEnabled ? @"\blur3" : string.Empty;
+        var glow = (style.GlowEnabled || style.ShadowEnabled) ? @"\blur3" : string.Empty;
         if (isPhraseContinuation && preset is "pop" or "slam" or "fade-slide" or "slide" or "whip")
             return $@"\pos(510,{centerY}){glow}";
 

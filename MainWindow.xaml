@@ -14,44 +14,39 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <Border Grid.Row="0" Background="{DynamicResource TitleBrush}" Padding="5,3" Margin="0,0,0,4">
+    <Border Grid.Row="0" Background="{DynamicResource TitleBrush}" Padding="6,4" Margin="0,0,0,6">
       <Grid>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <ToggleButton x:Name="EditorModeButton" Style="{StaticResource ModeIconButtonStyle}" IsChecked="True" Click="WorkspaceMode_Click"
                         ToolTip="Editor" AutomationProperties.Name="Editor">
-            <StackPanel Orientation="Horizontal" Margin="4,0">
-              <Image Source="{StaticResource ClapperboardIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Image Source="{StaticResource ClapperboardIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
               <TextBlock Text="EDITOR" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
             </StackPanel>
           </ToggleButton>
           <ToggleButton x:Name="ThumbnailModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
-                        ToolTip="Thumbnail" AutomationProperties.Name="Thumbnail" Margin="4,0,0,0">
-            <StackPanel Orientation="Horizontal" Margin="4,0">
-              <Image Source="{StaticResource PolaroidIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+                        ToolTip="Thumbnail" AutomationProperties.Name="Thumbnail">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Image Source="{StaticResource PolaroidIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
               <TextBlock Text="THUMBNAIL" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
             </StackPanel>
           </ToggleButton>
-          <ToggleButton x:Name="ThumbnailGeneratorModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
-                        ToolTip="Thumbnail Generator" AutomationProperties.Name="Thumbnail Generator">
-            <Image Source="{StaticResource PolaroidIcon}" Width="28" Height="28" SnapsToDevicePixels="True" />
-          </ToggleButton>
-          <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
-                        ToolTip="Publisher" AutomationProperties.Name="Publisher" Margin="4,0,0,0">
-            <StackPanel Orientation="Horizontal" Margin="4,0">
-              <Image Source="{StaticResource YouTubeIcon}" Width="20" Height="20" SnapsToDevicePixels="True" />
+          <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Margin="0" Click="WorkspaceMode_Click"
+                        ToolTip="Publisher" AutomationProperties.Name="Publisher">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Image Source="{StaticResource YouTubeIcon}" Width="18" Height="18" SnapsToDevicePixels="True" />
               <TextBlock Text="PUBLISHER" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextBrush}" />
             </StackPanel>
           </ToggleButton>
         </StackPanel>
-        <Button x:Name="SetupButton" Content="SETUP" Width="78" Height="24" Padding="3,1" HorizontalAlignment="Right" Click="SetupButton_Click" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="SetupButton" Content="SETUP" Height="34" MinWidth="96" Padding="14,4" Margin="0,0,6,0" VerticalAlignment="Center" Click="SetupButton_Click" />
+          <Button x:Name="ImportScriptButton" Content="IMPORT .PY" Height="34" MinWidth="124" Padding="14,4" Margin="0" VerticalAlignment="Center" Click="ImportScriptButton_Click" />
+        </StackPanel>
       </Grid>
     </Border>
 
-    <Border x:Name="EditorSourcePanel" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource WindowBrush}" Padding="8" Margin="0,0,0,8">
-      <DockPanel LastChildFill="False">
-        <Button x:Name="ImportScriptButton" Content="IMPORT .PY" Height="28" Width="140" Padding="6,2" Click="ImportScriptButton_Click" />
-      </DockPanel>
-    </Border>
+    <Border x:Name="EditorSourcePanel" Grid.Row="1" Visibility="Collapsed" />
 
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
@@ -149,9 +144,9 @@
                     <TextBlock x:Name="PreviewPlaceholderStatusText" Text="Import a Gemini manifest to preview the selected clip." Foreground="#C1C7CE" FontFamily="Consolas" FontSize="11" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" />
                   </StackPanel>
                 </Border>
-                <Image x:Name="PreviewFullFrame" Width="270" Height="480" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False" />
-                <Image x:Name="PreviewFrame" Width="270" Height="480" Stretch="Fill" IsHitTestVisible="False" />
-                <local:CaptionPreviewElement x:Name="PreviewCaption" Canvas.Left="20" Width="230" Height="480" IsHitTestVisible="False" />
+                <Image x:Name="PreviewFullFrame" Width="1080" Height="1920" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False" />
+                <Image x:Name="PreviewFrame" Width="1080" Height="1920" Stretch="Fill" IsHitTestVisible="False" />
+                <local:CaptionPreviewElement x:Name="PreviewCaption" Canvas.Left="80" Width="920" Height="1920" IsHitTestVisible="False" />
               </Canvas>
             </Border>
           </Viewbox>
@@ -172,7 +167,7 @@
             <CheckBox x:Name="CondensedSubtitleCheckBox" Content="Show subtitles on condensed videos" IsChecked="False" Margin="0,0,0,8" Visibility="Collapsed" Checked="CondensedSubtitle_Changed" Unchecked="CondensedSubtitle_Changed" />
             <StackPanel x:Name="SubtitleSettingsPanel">
             <TextBlock Text="LANGUAGE" FontWeight="Bold" Margin="0,2,0,3" />
-            <ComboBox x:Name="LanguageBox" SelectedIndex="1" ToolTip="Language for Whisper transcription.">
+            <ComboBox x:Name="LanguageBox" SelectedIndex="1" SelectionChanged="SubtitleLanguage_Changed" ToolTip="Language for Whisper transcription.">
               <ComboBoxItem Content="Automatic" Tag="auto" />
               <ComboBoxItem Content="Indonesian" Tag="id" />
               <ComboBoxItem Content="English" Tag="en" />
@@ -222,12 +217,12 @@
             <ComboBox x:Name="HighlightModeBox" SelectionChanged="StyleControl_Changed" SelectedIndex="0">
               <ComboBoxItem Content="Active Word Color" Tag="color" /><ComboBoxItem Content="Active Word Box" Tag="box" />
             </ComboBox>
-            <TextBlock Text="OUTLINE" FontWeight="Bold" Margin="0,7,0,3" />
-            <Slider x:Name="OutlineSlider" Minimum="1" Maximum="10" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
-            <DockPanel Margin="0,7,0,0">
+            <DockPanel Margin="0,7,0,3">
               <TextBlock Text="OUTLINE" FontWeight="Bold" VerticalAlignment="Center" />
               <CheckBox x:Name="SubtitleGlowCheckBox" Content="Soft Glow" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="StyleControl_Changed" Unchecked="StyleControl_Changed" />
             </DockPanel>
+            <Slider x:Name="OutlineSlider" Minimum="1" Maximum="10" Value="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" />
+            <TextBlock Text="LETTER SPACING" FontWeight="Bold" Margin="0,7,0,3" />
             <Slider x:Name="LetterSpacingSlider" Minimum="-5" Maximum="12" Value="0" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Space between characters in the rendered video." />
             <TextBlock Text="ANIMATION STYLE" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="AnimationStyleBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
@@ -239,10 +234,7 @@
             <ComboBox x:Name="MaxLinesBox" SelectionChanged="StyleControl_Changed" SelectedIndex="1">
               <ComboBoxItem Content="One word" Tag="word" /><ComboBoxItem Content="1 line" Tag="1" /><ComboBoxItem Content="2 lines" Tag="2" />
             </ComboBox>
-            <DockPanel Margin="0,9,0,0">
-              <TextBlock Text="VERTICAL POSITION (SAFE ZONE)" FontWeight="Bold" VerticalAlignment="Center" />
-              <TextBlock x:Name="PositionYLabel" Text="1400 / 1920 px" HorizontalAlignment="Right" />
-            </DockPanel>
+            <TextBlock Text="LINE SPACING" FontWeight="Bold" Margin="0,7,0,3" />
             <Slider x:Name="LineSpacingSlider" Minimum="0" Maximum="60" Value="10" TickFrequency="1" SmallChange="1" IsSnapToTickEnabled="True" ValueChanged="StyleControl_Changed" ToolTip="Additional space between subtitle lines in output pixels." />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="VERTICAL POSITION" FontWeight="Bold" VerticalAlignment="Center" />
@@ -301,14 +293,16 @@
           </GroupBox>
 
           <GroupBox Grid.Column="2" Header="GOOGLE FLOW &amp; OPENING VIDEO" Background="{DynamicResource WindowBrush}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="6">
               <TextBlock Text="FLOW PROMPT" FontWeight="Bold" Margin="0,0,0,4" />
               <TextBox x:Name="GoogleFlowPromptBox" MinHeight="80" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6" ToolTip="Flow prompt from the imported .py manifest for the selected clip." />
               <Button x:Name="CopyFlowPromptButton" Content="COPY FLOW PROMPT" HorizontalAlignment="Right" Padding="12,4" Margin="0,0,0,12" Click="CopyFlowPrompt_Click" />
-              <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" />
+              <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
 
               <TextBlock Text="Google Flow assets downloaded into the output folder are detected automatically." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video as opening intro (optional)" IsChecked="False" Margin="0,0,0,10" />
+              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video/image as opening intro (optional)" IsChecked="False" Margin="0,0,0,6" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
+              <CheckBox x:Name="ThumbnailOpeningMotionCheckBox" Content="Enable Opening Hook Motion on hero frame" IsChecked="True" Margin="0,0,0,10" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
               <TextBlock Text="DETECTED ASSET" FontWeight="Bold" Margin="0,0,0,4" />
               <TextBox x:Name="GoogleFlowAssetPathBox" IsReadOnly="True" Margin="0,0,0,8" />
               <StackPanel Orientation="Horizontal">
@@ -316,8 +310,9 @@
                 <Button x:Name="BrowseGoogleFlowButton" Content="BROWSE" Padding="10,4" Margin="8,0,0,0" Click="BrowseGoogleFlow_Click" />
               </StackPanel>
               <TextBlock x:Name="GoogleFlowStatusText" Text="No Google Flow asset detected in output folder." Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
-              <Expander x:Name="NarrationSettingsExpander" Header="VOICE-OVER (VO) SETTINGS" IsExpanded="True" Margin="0,12,0,0">
-                <StackPanel x:Name="NarrationSettingsPanel" Margin="4,6,0,0">
+              <CheckBox x:Name="ThumbnailVoEnabledCheckBox" Content="Enable Voice-Over (VO) on Opening / Google Flow Intro" IsChecked="True" Margin="0,12,0,0" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
+              <Expander x:Name="NarrationSettingsExpander" Header="VOICE-OVER (VO) SETTINGS" IsExpanded="True" Margin="0,8,0,0">
+                <StackPanel x:Name="NarrationSettingsPanel" Margin="4,6,8,0">
                   <TextBlock Text="TEXT-TO-SPEECH ENGINE" FontWeight="Bold" Margin="0,0,0,3" />
                   <ComboBox x:Name="TtsProviderBox" SelectionChanged="TtsProvider_Changed" SelectedIndex="0">
                     <ComboBoxItem Content="Online · Edge TTS" Tag="edge" />
@@ -352,6 +347,7 @@
                 </StackPanel>
               </Expander>
             </StackPanel>
+            </ScrollViewer>
           </GroupBox>
         </Grid>
       </GroupBox>

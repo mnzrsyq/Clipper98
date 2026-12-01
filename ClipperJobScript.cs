@@ -259,14 +259,11 @@ public static class ClipperJobScript
                 FlowUseHeroFrame = item.FlowUseHeroFrame ?? true,
                 IsSelected = item.Selected,
                 Hook = item.Hook,
-                FlowPrompt = item.FlowPrompt ?? string.Empty,
                 Reason = item.Reason,
                 Caption = item.Caption,
                 Hashtags = string.Join(" ", item.Hashtags),
                 YouTubeTitle = item.YouTubeTitle,
-                YouTubeDescription = item.YouTubeDescription,
-                SourceUrl = manifest.Sources.FirstOrDefault(s => string.Equals(s.SourceId, item.SourceId, StringComparison.OrdinalIgnoreCase))?.Url ?? manifest.Source.Url,
-                SourceTitle = manifest.Sources.FirstOrDefault(s => string.Equals(s.SourceId, item.SourceId, StringComparison.OrdinalIgnoreCase))?.Title ?? manifest.Source.Title
+                YouTubeDescription = item.YouTubeDescription
             });
         }
 

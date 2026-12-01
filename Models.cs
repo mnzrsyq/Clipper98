@@ -78,11 +78,13 @@ public sealed class ClipCandidate
     public string FlowPrompt { get; set; } = string.Empty;
     public string SourceUrl { get; set; } = string.Empty;
     public string SourceTitle { get; set; } = string.Empty;
+    public double? SourceDurationSeconds { get; set; }
     public bool EnableOpeningMotion { get; set; }
+    public bool EnableColdOpenVo { get; set; } = true;
     public double OpeningMotionDurationSeconds { get; set; } = 2.0;
+    public string OpeningTransitionPreset { get; set; } = "fade";
     public string ThumbnailFontName { get; set; } = "Anton";
     public bool PreserveFullFrame { get; set; }
-    public string FlowPrompt { get; set; } = string.Empty;
     public bool FlowUseHeroFrame { get; set; } = true;
     public List<CondensedSegment> KeptSegments { get; set; } = [];
     public string DisplayTitle => !string.IsNullOrWhiteSpace(YouTubeTitle) ? YouTubeTitle : (!string.IsNullOrWhiteSpace(Hook) ? Hook : Name);
@@ -107,6 +109,7 @@ public sealed class ClipperJobManifest
     [JsonPropertyName("source")] public ClipperJobSource Source { get; set; } = new();
     [JsonPropertyName("sources")] public List<ClipperJobSource> Sources { get; set; } = [];
     [JsonPropertyName("requested_candidate_count")] public int RequestedCandidateCount { get; set; } = 5;
+    [JsonPropertyName("requested_slot_count")] public int? RequestedSlotCount { get; set; }
     [JsonPropertyName("target_duration_seconds")] public int TargetDurationSeconds { get; set; }
     [JsonPropertyName("condensed_summary")] public string CondensedSummary { get; set; } = string.Empty;
     [JsonPropertyName("youtube_title")] public string YouTubeTitle { get; set; } = string.Empty;
@@ -159,7 +162,6 @@ public sealed class ClipperJobClip
     [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
     [JsonPropertyName("opening_transition_preset")] public string? OpeningTransitionPreset { get; set; }
     [JsonPropertyName("preserve_full_frame")] public bool? PreserveFullFrame { get; set; }
-    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
     [JsonPropertyName("flow_use_hero_frame")] public bool? FlowUseHeroFrame { get; set; }
     [JsonPropertyName("selected")] public bool Selected { get; set; } = true;
     [JsonPropertyName("hook")] public string Hook { get; set; } = string.Empty;
@@ -320,7 +322,17 @@ public sealed class AppSettings
     public bool NightMode { get; set; }
     public string RenderPerformance { get; set; } = "gpu_auto";
     public bool EnableOpeningMotion { get; set; }
+    public bool EnableColdOpenVo { get; set; } = true;
     public double OpeningMotionDurationSeconds { get; set; } = 2.0;
+    public string OpeningTransitionPreset { get; set; } = "fade";
+    public string SubtitleLanguage { get; set; } = "id";
+    public string SelectedSubtitlePreset { get; set; } = "builtin:0";
+    public CaptionStyle? SavedCaptionStyle { get; set; }
+    public bool UseCondensedSubtitles { get; set; }
+    public bool SmartCropEnabled { get; set; } = true;
+    public bool UseGoogleFlowIntro { get; set; }
+    public string GoogleFlowAssetPath { get; set; } = string.Empty;
+    public bool AutoWatchDownloads { get; set; } = true;
     public string ThumbnailFontName { get; set; } = "Anton";
     public ThumbnailHookStyle? ThumbnailHookStyle { get; set; }
     public string YouTubeClientSecretsJson { get; set; } = string.Empty;

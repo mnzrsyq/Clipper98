@@ -458,8 +458,8 @@ public static class ThumbnailComposer
         var openingDur = Math.Max(0.6, openingProbe.DurationSeconds ?? 3.0);
         var mainDur = Math.Max(0.5, mainProbe.DurationSeconds ?? 5.0);
         var transDur = Math.Min(0.25, Math.Min(openingDur * 0.25, mainDur * 0.25));
-        var useXfade = !isHardCut && transDur >= 0.08;
-        var offset = Math.Max(0.05, openingDur - transDur);
+        var useXfade = !isHardCut && transDur >= 0.08 && openingDur > transDur + 0.15;
+        var offset = Math.Max(0.05, openingDur - transDur - 0.05);
         var transDurStr = transDur.ToString("0.###", Inv);
         var offsetStr = offset.ToString("0.###", Inv);
 
@@ -474,15 +474,15 @@ public static class ThumbnailComposer
                 filterComplex =
                     $"{v0Norm};{v1Norm};" +
                     $"[v0][v1]xfade=transition={xfadeName}:duration={transDurStr}:offset={offsetStr},format=yuv420p[vout];" +
-                    "[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                    "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
+                    "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
+                    "[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
                     $"[a0][a1]acrossfade=d={transDurStr}:c1=tri:c2=tri[aout]";
             }
             else
             {
                 filterComplex =
-                    $"{v0Norm};[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                    $"{v1Norm};[1:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
+                    $"{v0Norm};[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
+                    $"{v1Norm};[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
                     "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]";
             }
         }

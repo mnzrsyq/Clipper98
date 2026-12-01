@@ -12,16 +12,6 @@
     <GroupBox Grid.Row="1" Header="APPEARANCE &amp; PERFORMANCE" Background="{DynamicResource WindowBrush}" Margin="0,0,0,8">
       <StackPanel>
         <CheckBox x:Name="NightModeCheckBox" Content="Night mode" ToolTip="Use a darker version of the classic Clipper 98 interface." Checked="NightMode_Changed" Unchecked="NightMode_Changed" />
-        <DockPanel Margin="0,6,0,0">
-          <TextBlock Text="RENDER PERFORMANCE:" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <ComboBox x:Name="RenderPerformanceBox" SelectionChanged="RenderPerformance_Changed">
-            <ComboBoxItem Content="Auto (GPU NVENC/QSV/AMF if available)" Tag="gpu_auto" />
-            <ComboBoxItem Content="CPU: Ultrafast (fastest render)" Tag="ultrafast" />
-            <ComboBoxItem Content="CPU: Veryfast" Tag="veryfast" />
-            <ComboBoxItem Content="CPU: Fast (balanced)" Tag="fast" />
-            <ComboBoxItem Content="CPU: Medium (best quality/size)" Tag="medium" />
-          </ComboBox>
-        </DockPanel>
       </StackPanel>
     </GroupBox>
     <GroupBox Grid.Row="2" Header="PERFORMANCE &amp; HARDWARE" Background="{DynamicResource WindowBrush}" Margin="0,0,0,8">

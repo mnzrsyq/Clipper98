@@ -50,11 +50,15 @@ public partial class App : System.Windows.Application
                     ThumbnailHook = request.ThumbnailHook ?? request.Clip.ThumbnailHook ?? request.Clip.Hook,
                     ThumbnailFontName = !string.IsNullOrWhiteSpace(thumbnailStyle.FontName) ? thumbnailStyle.FontName : (!string.IsNullOrWhiteSpace(request.ThumbnailFont) ? request.ThumbnailFont : (!string.IsNullOrWhiteSpace(request.Clip.ThumbnailFont) ? request.Clip.ThumbnailFont : "Anton")),
                     EnableOpeningMotion = request.EnableOpeningMotion,
+                    EnableColdOpenVo = request.EnableColdOpenVo,
                     OpeningMotionDurationSeconds = request.OpeningMotionDurationSeconds > 0 ? request.OpeningMotionDurationSeconds : (request.Clip.OpeningMotionDurationSeconds ?? 3.0),
+                    OpeningTransitionPreset = !string.IsNullOrWhiteSpace(request.OpeningTransitionPreset) ? request.OpeningTransitionPreset : (request.Clip.OpeningTransitionPreset ?? "smoothleft"),
                     Hook = request.Clip.Hook,
                     Reason = request.Clip.Reason,
                     Caption = request.Clip.Caption,
                     Hashtags = string.Join(" ", request.Clip.Hashtags),
+                    YouTubeTitle = !string.IsNullOrWhiteSpace(request.YouTubeTitle) ? request.YouTubeTitle : request.Clip.YouTubeTitle,
+                    YouTubeDescription = !string.IsNullOrWhiteSpace(request.YouTubeDescription) ? request.YouTubeDescription : request.Clip.YouTubeDescription,
                     PublishDay = request.Day,
                     PublishSlot = request.Slot,
                     PreserveFullFrame = request.PreserveFullFrame,
@@ -74,7 +78,8 @@ public partial class App : System.Windows.Application
                 progress,
                 CancellationToken.None,
                 request.UseGoogleFlowIntro,
-                request.GoogleFlowAssetPath);
+                request.GoogleFlowAssetPath,
+                request.Performance);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }
