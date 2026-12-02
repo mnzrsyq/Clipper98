@@ -197,6 +197,8 @@ public sealed class RenderJobRequest
     [JsonPropertyName("use_subtitles")] public bool UseSubtitles { get; set; } = true;
     [JsonPropertyName("preserve_source_aspect_ratio")] public bool PreserveSourceAspectRatio { get; set; }
     [JsonPropertyName("use_four_by_five_content_frame")] public bool UseFourByFiveContentFrame { get; set; }
+    [JsonPropertyName("sequence_ratio")] public string SequenceRatio { get; set; } = "9:16";
+    [JsonPropertyName("content_area_ratio")] public string ContentAreaRatio { get; set; } = "9:16";
     [JsonPropertyName("caption_style")] public CaptionStyle CaptionStyle { get; set; } = new();
     [JsonPropertyName("thumbnail_hook_style")] public ThumbnailHookStyle ThumbnailHookStyle { get; set; } = new();
     [JsonPropertyName("output_folder")] public string OutputFolder { get; set; } = string.Empty;
@@ -317,6 +319,8 @@ public sealed class AppSettings
     public int OriginalVolumePercent { get; set; } = 55;
     public int TtsPitchCents { get; set; }
     public bool NightMode { get; set; }
+    public string SequenceRatio { get; set; } = "9:16";
+    public string ContentAreaRatio { get; set; } = "9:16";
     public string RenderPerformance { get; set; } = "gpu_auto";
     public bool EnableOpeningMotion { get; set; }
     public bool EnableColdOpenVo { get; set; } = true;

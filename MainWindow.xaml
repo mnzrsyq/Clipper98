@@ -236,7 +236,18 @@
 
             <Separator Margin="0,11,0,8" />
             <TextBlock x:Name="FramingHeaderText" Text="SELECTED CLIP FRAMING" FontWeight="Bold" Margin="0,0,0,4" />
-            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" IsChecked="True" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: crop follows the main face. Off: show the full frame over a blurred background." />
+            <TextBlock Text="SEQUENCE RATIO" FontWeight="Bold" Margin="0,2,0,3" />
+            <ComboBox x:Name="SequenceRatioBox" SelectedIndex="0" SelectionChanged="FramingRatio_Changed">
+              <ComboBoxItem Content="9:16 (Vertical)" Tag="9:16" />
+              <ComboBoxItem Content="16:9 (Landscape)" Tag="16:9" />
+            </ComboBox>
+            <TextBlock Text="CONTENT AREA" FontWeight="Bold" Margin="0,7,0,3" />
+            <ComboBox x:Name="ContentAreaRatioBox" SelectedIndex="0" SelectionChanged="FramingRatio_Changed">
+              <ComboBoxItem Content="9:16 (Full Vertical)" Tag="9:16" />
+              <ComboBoxItem Content="4:5 (Centered)" Tag="4:5" />
+              <ComboBoxItem Content="16:9 (Landscape)" Tag="16:9" />
+            </ComboBox>
+            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" IsChecked="True" Margin="0,8,0,0" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: dynamically crops to face or falls back to full frame. Off: static framing using the selected Sequence and Content Area." />
             <TextBlock x:Name="SmartCropHelpText" Text="If Smart Crop cannot detect a face for at least two seconds, the preview temporarily shows the full video over a blurred background." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="PNG FRAME" FontWeight="Bold" VerticalAlignment="Center" />
@@ -291,8 +302,13 @@
               <Button x:Name="CopyFlowPromptButton" Content="COPY FLOW PROMPT" HorizontalAlignment="Right" Padding="12,4" Margin="0,0,0,12" Click="CopyFlowPrompt_Click" />
               <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
 
+              <TextBlock Text="OPENING INTRO" FontWeight="Bold" Margin="0,0,0,4" />
+              <ComboBox x:Name="OpeningIntroModeBox" SelectionChanged="OpeningIntroMode_Changed" SelectedIndex="0" Margin="0,0,0,10" ToolTip="Pilih jenis video pembuka sebelum klip utama.">
+                <ComboBoxItem Content="None (No Opening)" Tag="none" />
+                <ComboBoxItem Content="Motion Composite (Hero Frame)" Tag="motion" />
+                <ComboBoxItem Content="Google Flow Asset" Tag="flow" />
+              </ComboBox>
               <TextBlock Text="Google Flow assets downloaded into the output folder are detected automatically." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-              <CheckBox x:Name="UseGoogleFlowIntroCheckBox" Content="Use Google Flow video/image as opening intro (optional)" IsChecked="False" Margin="0,0,0,10" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
               <TextBlock Text="DETECTED ASSET" FontWeight="Bold" Margin="0,0,0,4" />
               <TextBox x:Name="GoogleFlowAssetPathBox" IsReadOnly="True" Margin="0,0,0,8" />
               <StackPanel Orientation="Horizontal">
@@ -361,6 +377,7 @@
                   <TextBlock x:Name="YouTubeConnectionStatusText" Text="Not connected. Connect a YouTube channel to upload scheduled videos." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,12,0" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <ComboBox x:Name="YouTubeBrowserBox" Width="150" Height="26" MinHeight="24" Margin="0,0,0,6" DisplayMemberPath="Name" ToolTip="Pilih browser untuk login akun Google/YouTube" />
                   <Button x:Name="YouTubeConnectionButton" Content="CONNECT YOUTUBE" MinWidth="150" Height="30" Click="YouTubeConnection_Click" />
                   <Button x:Name="CustomizeSlotsButton" Content="CUSTOMIZE SLOTS" MinWidth="150" Height="26" Margin="0,6,0,0" Click="CustomizeSlots_Click" ToolTip="Ubah jumlah slot dan jam publikasi harian" />
                 </StackPanel>

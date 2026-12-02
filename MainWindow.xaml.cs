@@ -63,6 +63,8 @@ public partial class MainWindow : Window
             ?? FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault();
         OutputBox.Text = _settings.OutputFolder;
         SetCombo(TtsProviderBox, _settings.TtsProvider);
+        SetCombo(SequenceRatioBox, string.IsNullOrWhiteSpace(_settings.SequenceRatio) ? "9:16" : _settings.SequenceRatio);
+        SetCombo(ContentAreaRatioBox, string.IsNullOrWhiteSpace(_settings.ContentAreaRatio) ? "9:16" : _settings.ContentAreaRatio);
         if (TtsProviderBox.SelectedItem is null) SetCombo(TtsProviderBox, "fish");
         FishApiKeyBox.Password = _settings.FishApiKey;
         UpdateFishKeyVisibility();
@@ -77,6 +79,8 @@ public partial class MainWindow : Window
         SmartCropBox.IsChecked = _settings.SmartCropEnabled;
         SetCombo(LanguageBox, _settings.SubtitleLanguage);
         LoadSavedSubtitlePresets(_settings.SelectedSubtitlePreset);
+        YouTubeBrowserBox.ItemsSource = YouTubeUploadService.DetectInstalledBrowsers();
+        YouTubeBrowserBox.SelectedIndex = 0;
         if (_settings.SavedCaptionStyle is not null)
         {
             _updatingClipControls = true;
@@ -84,7 +88,8 @@ public partial class MainWindow : Window
             _updatingClipControls = false;
         }
         AutoWatchDownloadsCheckBox.IsChecked = _settings.AutoWatchDownloads;
-        UseGoogleFlowIntroCheckBox.IsChecked = _settings.UseGoogleFlowIntro;
+        var openingMode = _settings.UseGoogleFlowIntro ? "flow" : (_settings.EnableOpeningMotion ? "motion" : "none");
+        SetCombo(OpeningIntroModeBox, openingMode);
         ThumbnailVoEnabledCheckBox.IsChecked = _settings.EnableColdOpenVo;
         if (!string.IsNullOrWhiteSpace(_settings.GoogleFlowAssetPath) && File.Exists(_settings.GoogleFlowAssetPath))
         {
@@ -199,10 +204,24 @@ public partial class MainWindow : Window
         _settings.UseCondensedSubtitles = CondensedSubtitleCheckBox?.IsChecked == true;
         _settings.SmartCropEnabled = SmartCropBox?.IsChecked == true;
         _settings.AutoWatchDownloads = AutoWatchDownloadsCheckBox?.IsChecked == true;
-        _settings.UseGoogleFlowIntro = UseGoogleFlowIntroCheckBox?.IsChecked == true;
-        _settings.EnableOpeningMotion = false;
+        var openingMode = SelectedText(OpeningIntroModeBox, "none");
+        _settings.UseGoogleFlowIntro = string.Equals(openingMode, "flow", StringComparison.OrdinalIgnoreCase);
+        _settings.EnableOpeningMotion = string.Equals(openingMode, "motion", StringComparison.OrdinalIgnoreCase);
         _settings.EnableColdOpenVo = ThumbnailVoEnabledCheckBox?.IsChecked == true;
         _settings.GoogleFlowAssetPath = GoogleFlowAssetPathBox?.Text?.Trim() ?? string.Empty;
+        SettingsStore.Save(_settings);
+    }
+
+    private void OpeningIntroMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_windowReady) return;
+        var mode = SelectedText(OpeningIntroModeBox, "none");
+        var isMotion = string.Equals(mode, "motion", StringComparison.OrdinalIgnoreCase);
+        var isFlow = string.Equals(mode, "flow", StringComparison.OrdinalIgnoreCase);
+        if (ClipList.SelectedItem is ClipCandidate clip)
+            clip.EnableOpeningMotion = isMotion;
+        _settings.UseGoogleFlowIntro = isFlow;
+        _settings.EnableOpeningMotion = isMotion;
         SettingsStore.Save(_settings);
     }
 
@@ -238,12 +257,21 @@ public partial class MainWindow : Window
         SmartCropHelpText.Text = portraitOutput
             ? "The video uses a centered 4:5 crop inside the 9:16 canvas, with a blurred background above and below. If no face is detected, the full image fills the 4:5 area."
             : "If Smart Crop cannot detect a face for at least two seconds, the preview temporarily shows the full video over a blurred background.";
-        SmartCropBox.IsEnabled = _cts is null && ClipList.SelectedItem is not null && (!condensed || portraitOutput);
+        SmartCropBox.IsEnabled = _cts is null && (!condensed || portraitOutput);
         FrameUploadButton.IsEnabled = _cts is null && !condensed;
         FrameRemoveButton.IsEnabled = _cts is null && !condensed;
         CondensedNarrationCheckBox.IsEnabled = _cts is null && condensed;
         NarrationSettingsPanel.IsEnabled = _cts is null;
         NarrationSettingsExpander.IsEnabled = _cts is null;
+    }
+
+    private void FramingRatio_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_windowReady) return;
+        _settings.SequenceRatio = SelectedText(SequenceRatioBox, "9:16");
+        _settings.ContentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16");
+        SettingsStore.Save(_settings);
+        UpdatePreview();
     }
 
     private void NarrationEnabled_Changed(object sender, RoutedEventArgs e)
@@ -768,11 +796,13 @@ public partial class MainWindow : Window
             OpeningTransitionPreset = clip.OpeningTransitionPreset,
             UseSubtitles = useSubtitles,
             UseNarration = useNarration,
-            UseGoogleFlowIntro = UseGoogleFlowIntroCheckBox.IsChecked == true,
+            UseGoogleFlowIntro = string.Equals(SelectedText(OpeningIntroModeBox, "none"), "flow", StringComparison.OrdinalIgnoreCase),
             GoogleFlowAssetPath = string.IsNullOrWhiteSpace(GoogleFlowAssetPathBox.Text) ? null : GoogleFlowAssetPathBox.Text.Trim(),
             TtsOptions = ttsOptions,
             PreserveSourceAspectRatio = preserveSourceAspect,
             UseFourByFiveContentFrame = useFourByFiveFrame,
+            SequenceRatio = SelectedText(SequenceRatioBox, "9:16"),
+            ContentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16"),
             CaptionStyle = style,
             ThumbnailHookStyle = thumbnailStyle,
             OutputFolder = outputFolder,
@@ -936,7 +966,7 @@ public partial class MainWindow : Window
     private void AddTimestampButton_Click(object sender, RoutedEventArgs e)
     {
         if (_scan is null) { SetStatus("STATUS: Scan a video first.", true); return; }
-        if (_clips.Count >= 20) { SetStatus("STATUS: The limit of 20 candidates has been reached.", true); return; }
+        if (_clips.Count >= 100) { SetStatus("STATUS: The limit of 100 candidates has been reached.", true); return; }
         var start = 0d;
         foreach (var existing in _clips.OrderBy(clip => clip.Start))
             if (start < existing.End && start + 30 > existing.Start) start = existing.End;
@@ -1542,8 +1572,10 @@ public partial class MainWindow : Window
         SetStatus("STATUS: Opening Google sign-in...");
         try
         {
+            var selectedBrowser = YouTubeBrowserBox.SelectedItem as BrowserOption;
             _youtubeService = await _youtubeUploader.ConnectAsync(
                 _settings.YouTubeClientSecretsJson,
+                selectedBrowser?.ExecutablePath,
                 _youtubeCts.Token);
             SetStatus("STATUS: YouTube account connected on this PC.");
             WriteLog("YouTube OAuth authorization completed.");
@@ -3024,7 +3056,7 @@ public partial class MainWindow : Window
         MaxLinesBox.IsEnabled = !busy;
         PositionYSlider.IsEnabled = !busy;
         ThumbnailVoEnabledCheckBox.IsEnabled = !busy;
-        UseGoogleFlowIntroCheckBox.IsEnabled = !busy;
+        OpeningIntroModeBox.IsEnabled = !busy;
         AutoWatchDownloadsCheckBox.IsEnabled = !busy;
         RenderButton.IsEnabled = !busy && ClipList.SelectedItem is not null;
         if (FlowRenderVideoButton is not null) FlowRenderVideoButton.IsEnabled = !busy && _clips.Any(c => c.IsSelected);

@@ -317,8 +317,6 @@ public static class ThumbnailComposer
         var perf = performance ?? new RenderPerformanceOptions();
         var renderThreads = perf.ResolveThreads();
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
-        var overlayPath = Path.Combine(workDir, "thumbnail_hook.png");
-        WriteHookOverlayPng(overlayPath, hookText, hookStyle);
 
         var duration = openingDurationSeconds > 0 ? openingDurationSeconds : 3.0;
         var hasColdOpenVo = !string.IsNullOrWhiteSpace(coldOpenVoAudioPath) && File.Exists(coldOpenVoAudioPath);
@@ -346,10 +344,9 @@ public static class ThumbnailComposer
 
         // Subtle CapCut-style camera push-in on the background during the opening hook.
         var durStr = duration.ToString("0.###", Inv);
-        var bgPush = $"[base_raw]scale=w='trunc(iw*(1+0.05*min(t/{durStr},1))/2)*2':h='trunc(ih*(1+0.05*min(t/{durStr},1))/2)*2':eval=frame,crop=1080:1920,format=yuv420p[base]";
+        var bgPush = $"[base_raw]scale=w='trunc(iw*(1+0.05*min(t/{durStr},1))/2)*2':h='trunc(ih*(1+0.05*min(t/{durStr},1))/2)*2':eval=frame,crop=1080:1920,format=yuv420p[vout]";
         var hasAudio = (await MediaProbe.ProbeAsync(sourceVideo, ct)).HasAudio;
-        var hasAss = !string.IsNullOrWhiteSpace(coldOpenAssPath) && File.Exists(coldOpenAssPath);
-        var filter = BuildOpeningAnimationFilter(vFilter, bgPush, hookStyle.OpeningAnimationPreset, hasAss ? coldOpenAssPath : null);
+        var filter = $"{vFilter};{bgPush}";
 
         var baseArgs = new List<string>
         {
@@ -358,11 +355,10 @@ public static class ThumbnailComposer
             "-threads", renderThreads.ToString(CultureInfo.InvariantCulture),
             "-ss", relativeHeroSeconds.ToString("0.###", Inv),
             "-t", duration.ToString("0.###", Inv),
-            "-i", sourceVideo,
-            "-loop", "1", "-framerate", "30", "-i", overlayPath
+            "-i", sourceVideo
         };
 
-        var nextInputIndex = 2;
+        var nextInputIndex = 1;
         var voInputIndex = -1;
         if (hasColdOpenVo)
         {

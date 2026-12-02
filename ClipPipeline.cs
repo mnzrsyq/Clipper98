@@ -17,7 +17,8 @@ public sealed class ClipPipeline
         string outputFolder, string language, string subtitleSource, string framePngPath,
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
-        bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null, RenderPerformanceOptions? performance = null)
+        bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null, RenderPerformanceOptions? performance = null,
+        string sequenceRatio = "9:16", string contentAreaRatio = "9:16")
     {
         var perf = performance ?? new RenderPerformanceOptions();
         ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
@@ -264,7 +265,8 @@ public sealed class ClipPipeline
                 var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
                 await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf);
+                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
+                    sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
 
                 progress.Report(JobProgress.Stage($"Menyatukan Cold-Open ke video utama (transisi: {transitionPreset})..."));
                 await ThumbnailComposer.PrependOpeningToVideoAsync(
@@ -277,7 +279,8 @@ public sealed class ClipPipeline
             {
                 await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
                     fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf);
+                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
+                    sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
             }
 
             if (hasGoogleFlowIntro)

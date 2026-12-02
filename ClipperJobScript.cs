@@ -107,8 +107,8 @@ public static class ClipperJobScript
         var manifest = JsonSerializer.Deserialize<ClipperJobManifest>(root.GetRawText())
             ?? throw new JsonException("The manifest is empty.");
         if (manifest.SchemaVersion != 1) throw new InvalidOperationException($"Manifest version {manifest.SchemaVersion} is not supported.");
-        if (manifest.RequestedSlotCount is < 1 or > 20)
-            throw new InvalidOperationException("requested_slot_count must be between 1 and 20 when provided.");
+        if (manifest.RequestedSlotCount is < 1 or > 100)
+            throw new InvalidOperationException("requested_slot_count must be between 1 and 100 when provided.");
         if (manifest.Mode is null || manifest.KeepSegments is null || manifest.ClipsData is null || manifest.Sources is null)
             throw new InvalidOperationException("The manifest mode or segment list is invalid.");
         if (manifest.Sources.Count > 0)
@@ -142,10 +142,10 @@ public static class ClipperJobScript
             if (!manifest.Mode.Equals("short_clips", StringComparison.OrdinalIgnoreCase) &&
                 !manifest.Mode.Equals("multi_source_daily", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The manifest mode must be short_clips, multi_source_daily, or condense.");
-            if (manifest.RequestedCandidateCount is < 1 or > 20)
-                throw new InvalidOperationException("The manifest must request between 1 and 20 candidates.");
-            if (manifest.ClipsData.Count is < 1 or > 20)
-                throw new InvalidOperationException("The manifest must contain 1 to 20 candidates.");
+            if (manifest.RequestedCandidateCount is < 1 or > 100)
+                throw new InvalidOperationException("The manifest must request between 1 and 100 candidates.");
+            if (manifest.ClipsData.Count is < 1 or > 100)
+                throw new InvalidOperationException("The manifest must contain 1 to 100 candidates.");
             foreach (var item in manifest.ClipsData)
             {
                 var hasDay = !string.IsNullOrWhiteSpace(item.Day);
@@ -154,7 +154,7 @@ public static class ClipperJobScript
                     throw new InvalidOperationException($"Candidate {item.Id} must include both day and slot, or leave both out for the standard clip-only workflow.");
                 if (hasDay && !TryNormalizePublishDay(item.Day, out _))
                     throw new InvalidOperationException($"Candidate {item.Id} has an invalid day. Use Senin, Selasa, Rabu, Kamis, Jumat, Sabtu, or Minggu.");
-                if (hasSlot && (item.Slot > 20 || (manifest.RequestedSlotCount.HasValue && item.Slot > manifest.RequestedSlotCount.Value)))
+                if (hasSlot && (item.Slot > 100 || (manifest.RequestedSlotCount.HasValue && item.Slot > manifest.RequestedSlotCount.Value)))
                     throw new InvalidOperationException($"Candidate {item.Id} uses a slot outside requested_slot_count.");
             }
         }

@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Text;
 using Google.Apis.Auth.OAuth2;
+using Google.Apis.Auth.OAuth2.Requests;
+using Google.Apis.Auth.OAuth2.Responses;
 using Google.Apis.Services;
 using Google.Apis.YouTube.v3;
 using Google.Apis.YouTube.v3.Data;
@@ -8,12 +11,60 @@ using Google.Apis.Requests;
 
 namespace Clipper98;
 
+public sealed record BrowserOption(string Name, string? ExecutablePath);
+
 public sealed class YouTubeUploadService
 {
     private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload];
 
-    public async Task<YouTubeService> ConnectAsync(string clientSecretsJson, CancellationToken cancellationToken)
+    public static List<BrowserOption> DetectInstalledBrowsers()
     {
+        var browsers = new List<BrowserOption>();
+        var candidates = new (string Name, string[] Paths)[]
+        {
+            ("Google Chrome", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
+            ]),
+            ("Microsoft Edge", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe")
+            ]),
+            ("Brave", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+            ]),
+            ("Mozilla Firefox", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Mozilla Firefox", "firefox.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Mozilla Firefox", "firefox.exe")
+            ]),
+            ("Opera", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Opera", "opera.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Opera", "opera.exe")
+            ]),
+            ("Vivaldi", [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vivaldi", "Application", "vivaldi.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Vivaldi", "Application", "vivaldi.exe")
+            ])
+        };
+
+        foreach (var (name, paths) in candidates)
+        {
+            var found = paths.FirstOrDefault(File.Exists);
+            if (found is not null)
+                browsers.Add(new BrowserOption(name, found));
+        }
+
+        browsers.Add(new BrowserOption("Default Browser (OS)", null));
+        return browsers;
+    }
+
+    public async Task<YouTubeService> ConnectAsync(string clientSecretsJson, string? browserExecutablePath, CancellationToken cancellationToken)
+    {
+        var tokenStore = new ProtectedYouTubeTokenStore();
+        await tokenStore.ClearAsync();
+
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(clientSecretsJson));
         var secrets = GoogleClientSecrets.FromStream(stream).Secrets;
         var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
@@ -21,13 +72,84 @@ public sealed class YouTubeUploadService
             Scopes,
             "user",
             cancellationToken,
-            new ProtectedYouTubeTokenStore());
+            tokenStore,
+            new CustomBrowserCodeReceiver(browserExecutablePath));
 
         return new YouTubeService(new BaseClientService.Initializer
         {
             HttpClientInitializer = credential,
             ApplicationName = "Clipper98"
         });
+    }
+
+    private sealed class CustomBrowserCodeReceiver : ICodeReceiver
+    {
+        private readonly string? _browserExecutablePath;
+        private readonly int _port;
+
+        public CustomBrowserCodeReceiver(string? browserExecutablePath)
+        {
+            _browserExecutablePath = browserExecutablePath;
+            using var socket = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            socket.Start();
+            _port = ((System.Net.IPEndPoint)socket.LocalEndpoint).Port;
+            socket.Stop();
+        }
+
+        public string RedirectUri => $"http://127.0.0.1:{_port}/authorize/";
+
+        public async Task<AuthorizationCodeResponseUrl> ReceiveCodeAsync(AuthorizationCodeRequestUrl url, CancellationToken taskCancellationToken)
+        {
+            url.RedirectUri = RedirectUri;
+            var authUrl = url.Build().AbsoluteUri;
+
+            using var listener = new System.Net.HttpListener();
+            listener.Prefixes.Add(RedirectUri);
+            listener.Start();
+
+            if (!string.IsNullOrWhiteSpace(_browserExecutablePath) && File.Exists(_browserExecutablePath))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = _browserExecutablePath,
+                    Arguments = $"\"{authUrl}\"",
+                    UseShellExecute = true
+                });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = authUrl,
+                    UseShellExecute = true
+                });
+            }
+
+            using var reg = taskCancellationToken.Register(() => listener.Stop());
+            var context = await listener.GetContextAsync();
+            var query = context.Request.Url?.Query ?? string.Empty;
+
+            var html = "<html><body style='font-family:sans-serif;text-align:center;padding:40px'><h2>Clipper98</h2><p>Login Google berhasil! Silakan tutup tab ini dan kembali ke aplikasi Clipper98.</p></body></html>";
+            var buffer = Encoding.UTF8.GetBytes(html);
+            context.Response.ContentType = "text/html; charset=utf-8";
+            context.Response.ContentLength64 = buffer.Length;
+            await context.Response.OutputStream.WriteAsync(buffer, taskCancellationToken);
+            context.Response.Close();
+
+            var parsed = new AuthorizationCodeResponseUrl();
+            foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var idx = pair.IndexOf('=');
+                if (idx <= 0) continue;
+                var key = Uri.UnescapeDataString(pair[..idx]);
+                var val = Uri.UnescapeDataString(pair[(idx + 1)..]);
+                if (key == "code") parsed.Code = val;
+                else if (key == "state") parsed.State = val;
+                else if (key == "error") parsed.Error = val;
+                else if (key == "error_description") parsed.ErrorDescription = val;
+            }
+            return parsed;
+        }
     }
 
     public async Task<Video> UploadScheduledAsync(

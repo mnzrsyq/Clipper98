@@ -79,7 +79,9 @@ public partial class App : System.Windows.Application
                 CancellationToken.None,
                 request.UseGoogleFlowIntro,
                 request.GoogleFlowAssetPath,
-                request.Performance);
+                request.Performance,
+                request.SequenceRatio,
+                request.ContentAreaRatio);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }

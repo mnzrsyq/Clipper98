@@ -13,9 +13,9 @@ public sealed record SmartCropAnalysis(
 
 public sealed class SmartCropAnalyzer
 {
-    private const double SampleFps = 2.0;
+    private const double SampleFps = 4.0;
     private const double SampleInterval = 1.0 / SampleFps;
-    private const int MinimumNoFaceSamples = 4; // 2.0 detik tanpa wajah -> full-frame
+    private const int MinimumNoFaceSamples = 8; // 2.0 detik tanpa wajah -> full-frame
 
     public async Task<SmartCropAnalysis> AnalyzeAsync(
         string videoFile, string workDir, CancellationToken ct, int cropHeight = 1920)
@@ -24,8 +24,10 @@ public sealed class SmartCropAnalyzer
         {
             Cv2.SetNumThreads(Math.Max(1, Environment.ProcessorCount));
             var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
-            var model = Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml");
-            if (!File.Exists(model)) return Unavailable();
+            var yuNetModel = Path.Combine(AppContext.BaseDirectory, "tools", "models", "face_detection_yunet_2023mar.onnx");
+            var haarModel = Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml");
+            var useYuNet = File.Exists(yuNetModel);
+            if (!useYuNet && !File.Exists(haarModel)) return Unavailable();
 
             var sampleDir = Path.Combine(workDir, "face-samples");
             Directory.CreateDirectory(sampleDir);
@@ -39,8 +41,9 @@ public sealed class SmartCropAnalyzer
             var files = Directory.EnumerateFiles(sampleDir, "frame-*.jpg").OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
             if (files.Count == 0) return Unavailable();
 
-            using var detector = new CascadeClassifier(model);
-            if (detector.Empty()) return Unavailable();
+            FaceDetectorYN? yuNet = null;
+            using var haarDetector = !useYuNet ? new CascadeClassifier(haarModel) : null;
+            if (haarDetector is not null && haarDetector.Empty()) return Unavailable();
 
             var detectedCenters = new double?[files.Count];
             double? previousCenter = null;
@@ -50,49 +53,87 @@ public sealed class SmartCropAnalyzer
             for (var index = 0; index < files.Count; index++)
             {
                 ct.ThrowIfCancellationRequested();
-                using var image = Cv2.ImRead(files[index], ImreadModes.Grayscale);
-                if (image.Empty()) continue;
-                Cv2.EqualizeHist(image, image);
-                sourceWidth = image.Width;
-                sourceHeight = image.Height;
+                using var colorImage = Cv2.ImRead(files[index], ImreadModes.Color);
+                if (colorImage.Empty()) continue;
+                sourceWidth = colorImage.Width;
+                sourceHeight = colorImage.Height;
 
-                var rawFaces = detector.DetectMultiScale(image, 1.08, 6, HaarDetectionTypes.ScaleImage, new OpenCvSharp.Size(42, 42));
-                // Abaikan deteksi di area paling bawah frame (sering false positive tangan/meja)
-                // dan wajah yang terlalu kecil (< 6.5% lebar frame, lebih cocok full-frame/wide shot).
-                var faces = rawFaces
-                    .Where(face =>
+                var candidateFaces = new List<(Rect Box, double CenterX, double Score)>();
+
+                if (useYuNet)
+                {
+                    yuNet ??= FaceDetectorYN.Create(yuNetModel, "", new OpenCvSharp.Size(colorImage.Width, colorImage.Height), 0.65f, 0.3f, 5000);
+                    using var facesMat = new Mat();
+                    yuNet.Detect(colorImage, facesMat);
+                    for (var r = 0; r < facesMat.Rows; r++)
                     {
-                        var centerY = (face.Y + face.Height / 2.0) / image.Height;
-                        return centerY <= 0.85 && face.Width >= image.Width * 0.065;
-                    })
-                    .ToArray();
-                if (faces.Length == 0) continue;
+                        var x = facesMat.At<float>(r, 0);
+                        var y = facesMat.At<float>(r, 1);
+                        var w = facesMat.At<float>(r, 2);
+                        var h = facesMat.At<float>(r, 3);
+                        var noseX = facesMat.At<float>(r, 8);
+                        var conf = facesMat.At<float>(r, 14);
+                        var box = new Rect((int)x, (int)y, (int)w, (int)h);
+                        var centerY = (y + h / 2.0) / colorImage.Height;
+                        if (centerY <= 0.88 && w >= colorImage.Width * 0.045 && conf >= 0.65f)
+                        {
+                            var cx = (noseX > 0 && noseX < colorImage.Width) ? noseX / colorImage.Width : (x + w / 2.0) / colorImage.Width;
+                            candidateFaces.Add((box, Math.Clamp(cx, 0.0, 1.0), conf));
+                        }
+                    }
+                }
+                else if (haarDetector is not null)
+                {
+                    using var gray = new Mat();
+                    Cv2.CvtColor(colorImage, gray, ColorConversionCodes.BGR2GRAY);
+                    Cv2.EqualizeHist(gray, gray);
+                    var rawFaces = haarDetector.DetectMultiScale(gray, 1.08, 6, HaarDetectionTypes.ScaleImage, new OpenCvSharp.Size(42, 42));
+                    foreach (var face in rawFaces)
+                    {
+                        var centerY = (face.Y + face.Height / 2.0) / gray.Height;
+                        if (centerY <= 0.85 && face.Width >= gray.Width * 0.065)
+                        {
+                            var cx = (face.X + face.Width / 2.0) / gray.Width;
+                            candidateFaces.Add((face, Math.Clamp(cx, 0.0, 1.0), 1.0));
+                        }
+                    }
+                }
 
-                Rect selected;
+                if (candidateFaces.Count == 0) continue;
+
+                (Rect Box, double CenterX, double Score) selected;
                 if (previousCenter is null)
                 {
-                    selected = faces.OrderByDescending(face => face.Width * face.Height).First();
+                    selected = candidateFaces.OrderByDescending(f => (f.Box.Width * f.Box.Height) * f.Score).First();
                 }
                 else
                 {
-                    var best = faces.OrderByDescending(face =>
+                    var best = candidateFaces.OrderByDescending(f =>
                     {
-                        var center = (face.X + face.Width / 2.0) / image.Width;
-                        var area = face.Width * face.Height;
-                        return area / (1.0 + Math.Abs(center - previousCenter.Value) * 6.0);
+                        var area = f.Box.Width * f.Box.Height;
+                        return (area * f.Score) / (1.0 + Math.Abs(f.CenterX - previousCenter.Value) * 6.0);
                     }).First();
 
-                    var bestCenter = (best.X + best.Width / 2.0) / image.Width;
-                    if (Math.Abs(bestCenter - previousCenter.Value) > 0.35 && best.Width < image.Width * 0.14)
+                    if (Math.Abs(best.CenterX - previousCenter.Value) > 0.35 && best.Box.Width < colorImage.Width * 0.14)
                         continue;
 
                     selected = best;
                 }
 
-                var faceCenter = Math.Clamp((selected.X + selected.Width / 2.0) / image.Width, 0.0, 1.0);
-                previousCenter = faceCenter;
-                detectedCenters[index] = faceCenter;
+                // Deadzone + EMA smoothing agar kamera tidak bergetar saat pembicara hanya bergerak sedikit
+                var rawCenter = selected.CenterX;
+                if (previousCenter is { } prev)
+                {
+                    if (Math.Abs(rawCenter - prev) < 0.025)
+                        rawCenter = prev;
+                    else
+                        rawCenter = prev + (rawCenter - prev) * 0.45;
+                }
+
+                previousCenter = rawCenter;
+                detectedCenters[index] = rawCenter;
             }
+            yuNet?.Dispose();
 
             // Buang outlier 1-frame yang melompat jauh dari tetangganya (anti-false-positive tangan/objek).
             RemoveSingleFrameOutliers(detectedCenters);

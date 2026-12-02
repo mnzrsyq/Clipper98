@@ -12,7 +12,8 @@ public sealed class ClipRenderer
         bool useFourByFiveContentFrame, IReadOnlyList<NarrationTrack> narrationTracks,
         TtsOptions ttsOptions, CancellationToken ct, string metadataTitle = "", string metadataDescription = "",
         IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0,
-        RenderPerformanceOptions? performance = null)
+        RenderPerformanceOptions? performance = null,
+        string sequenceRatio = "9:16", string contentAreaRatio = "9:16")
     {
         var perf = performance ?? new RenderPerformanceOptions();
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
@@ -52,54 +53,68 @@ public sealed class ClipRenderer
         {
             graph.Add("[rate30]null[base]");
         }
-        else if (useFourByFiveContentFrame)
-        {
-            var x = string.IsNullOrWhiteSpace(cropExpression)
-                ? "(in_w-out_w)/2"
-                : cropExpression;
-            graph.Add("[rate30]split=3[bgsrc][cropin][fitin]");
-            graph.Add("[bgsrc]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[blurredbg]");
-            graph.Add($"[cropin]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350:x='{x}':y='(ih-oh)/2'[content45]");
-            graph.Add("[blurredbg][content45]overlay=0:(H-h)/2[base]");
-
-            var intervals = fullFrameSegments?.Where(segment => segment.End > segment.Start).ToList() ?? [];
-            if (intervals.Count > 0)
-            {
-                var enable = string.Join("+", intervals.Select(segment =>
-                    $"between(t,{F(segment.Start)},{F(segment.End)})"));
-                graph.Add("[fitin]scale=1080:1350:force_original_aspect_ratio=decrease[fullcontent45]");
-                graph.Add($"[base][fullcontent45]overlay=0:(H-h)/2:enable='{enable}'[fallbackbase]");
-                baseLabel = "fallbackbase";
-            }
-        }
-        else if (preserveFullFrame)
-        {
-            graph.Add("[rate30]split=2[widebg][widefg]");
-            graph.Add("[widebg]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[bg]");
-            graph.Add("[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fg]");
-            graph.Add("[bg][fg]overlay=(W-w)/2:(H-h)/2[base]");
-        }
         else
         {
-            var x = string.IsNullOrWhiteSpace(cropExpression)
+            var isSeqLandscape = string.Equals(sequenceRatio, "16:9", StringComparison.OrdinalIgnoreCase);
+            var seqW = isSeqLandscape ? 1920 : 1080;
+            var seqH = isSeqLandscape ? 1080 : 1920;
+            var bgW = isSeqLandscape ? 640 : 360;
+            var bgH = isSeqLandscape ? 360 : 640;
+
+            var effectiveContent = useFourByFiveContentFrame ? "4:5" : contentAreaRatio;
+            var (contentW, contentH) = (isSeqLandscape, effectiveContent) switch
+            {
+                (true, "4:5") => (864, 1080),
+                (true, "9:16") => (608, 1080),
+                (true, _) => (1920, 1080),
+                (false, "4:5") => (1080, 1350),
+                (false, "16:9") => (1080, 608),
+                _ => (1080, 1920)
+            };
+
+            var sameAsSequence = contentW == seqW && contentH == seqH;
+            var x = preserveFullFrame || string.IsNullOrWhiteSpace(cropExpression)
                 ? "(in_w-out_w)/2"
                 : cropExpression;
-            var intervals = fullFrameSegments?.Where(segment => segment.End > segment.Start).ToList() ?? [];
-            if (intervals.Count == 0)
+            var intervals = preserveFullFrame
+                ? []
+                : fullFrameSegments?.Where(segment => segment.End > segment.Start).ToList() ?? [];
+
+            if (sameAsSequence)
             {
-                // FFmpeg crop evaluates x/y per frame; this bundled build has no `eval` option.
-                graph.Add($"[rate30]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0[base]");
+                if (intervals.Count == 0)
+                {
+                    graph.Add($"[rate30]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[base]");
+                }
+                else
+                {
+                    var enable = string.Join("+", intervals.Select(segment =>
+                        $"between(t,{F(segment.Start)},{F(segment.End)})"));
+                    graph.Add("[rate30]split=3[cropin][widebg][widefg]");
+                    graph.Add($"[cropin]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[cropbase]");
+                    graph.Add($"[widebg]scale={bgW}:{bgH}:force_original_aspect_ratio=increase:flags=bilinear,crop={bgW}:{bgH},gblur=sigma=18,scale={seqW}:{seqH}:flags=bilinear,format=yuv420p[blurred]");
+                    graph.Add($"[widefg]scale={seqW}:{seqH}:force_original_aspect_ratio=decrease[fit]");
+                    graph.Add($"[cropbase][blurred]overlay=0:0:enable='{enable}'[gapbg]");
+                    graph.Add($"[gapbg][fit]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[base]");
+                }
             }
             else
             {
-                var enable = string.Join("+", intervals.Select(segment =>
-                    $"between(t,{F(segment.Start)},{F(segment.End)})"));
-                graph.Add("[rate30]split=3[cropin][widebg][widefg]");
-                graph.Add($"[cropin]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:x='{x}':y=0[cropbase]");
-                graph.Add("[widebg]scale=360:640:force_original_aspect_ratio=increase:flags=bilinear,crop=360:640,gblur=sigma=18,scale=1080:1920:flags=bilinear,format=yuv420p[blurred]");
-                graph.Add("[widefg]scale=1080:1920:force_original_aspect_ratio=decrease[fit]");
-                graph.Add($"[cropbase][blurred]overlay=0:0:enable='{enable}'[gapbg]");
-                graph.Add($"[gapbg][fit]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[base]");
+                graph.Add(intervals.Count > 0
+                    ? "[rate30]split=3[bgsrc][cropin][fitin]"
+                    : "[rate30]split=2[bgsrc][cropin]");
+                graph.Add($"[bgsrc]scale={bgW}:{bgH}:force_original_aspect_ratio=increase:flags=bilinear,crop={bgW}:{bgH},gblur=sigma=18,scale={seqW}:{seqH}:flags=bilinear,format=yuv420p[blurredbg]");
+                graph.Add($"[cropin]scale={contentW}:{contentH}:force_original_aspect_ratio=increase,crop={contentW}:{contentH}:x='{x}':y='(ih-oh)/2'[content]");
+                graph.Add("[blurredbg][content]overlay=(W-w)/2:(H-h)/2[base]");
+
+                if (intervals.Count > 0)
+                {
+                    var enable = string.Join("+", intervals.Select(segment =>
+                        $"between(t,{F(segment.Start)},{F(segment.End)})"));
+                    graph.Add($"[fitin]scale={contentW}:{contentH}:force_original_aspect_ratio=decrease[fullcontent]");
+                    graph.Add($"[base][fullcontent]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[fallbackbase]");
+                    baseLabel = "fallbackbase";
+                }
             }
         }
 
