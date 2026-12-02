@@ -13,3 +13,4 @@
 /yt_meta.json
 *.user
 *.suo
+client_secret*.json
