@@ -57,14 +57,14 @@ public sealed class SubtitleWord
 public sealed class ClipCandidate
 {
     public bool IsSelected { get; set; } = true;
-    public string Name { get; init; } = string.Empty;
-    public string SourceId { get; init; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string SourceId { get; set; } = string.Empty;
     public string SourceUrl { get; init; } = string.Empty;
     public string SourceTitle { get; init; } = string.Empty;
     public double? SourceDurationSeconds { get; init; }
     public double Start { get; set; }
     public double End { get; set; }
-    public string Hook { get; init; } = string.Empty;
+    public string Hook { get; set; } = string.Empty;
     public string Reason { get; init; } = string.Empty;
     public string Caption { get; init; } = string.Empty;
     public string Hashtags { get; init; } = string.Empty;
@@ -84,6 +84,7 @@ public sealed class ClipCandidate
     public bool PreserveFullFrame { get; set; }
     public bool FlowUseHeroFrame { get; set; } = true;
     public List<CondensedSegment> KeptSegments { get; set; } = [];
+    public CompositeClipBlock? Composite { get; set; }
     public string DisplayTitle => !string.IsNullOrWhiteSpace(YouTubeTitle) ? YouTubeTitle : (!string.IsNullOrWhiteSpace(Hook) ? Hook : Name);
     public string TimeRange => $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}";
 }
@@ -105,6 +106,7 @@ public sealed class ClipperJobManifest
     [JsonPropertyName("mode")] public string Mode { get; set; } = "short_clips";
     [JsonPropertyName("source")] public ClipperJobSource Source { get; set; } = new();
     [JsonPropertyName("sources")] public List<ClipperJobSource> Sources { get; set; } = [];
+    [JsonPropertyName("composite_defaults")] public CompositeDefaultsConfig? CompositeDefaults { get; set; }
     [JsonPropertyName("requested_candidate_count")] public int RequestedCandidateCount { get; set; } = 5;
     [JsonPropertyName("requested_slot_count")] public int? RequestedSlotCount { get; set; }
     [JsonPropertyName("target_duration_seconds")] public int TargetDurationSeconds { get; set; }
@@ -169,6 +171,7 @@ public sealed class ClipperJobClip
     [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
     [JsonPropertyName("day")] public string Day { get; set; } = string.Empty;
     [JsonPropertyName("slot")] public int Slot { get; set; }
+    [JsonPropertyName("composite")] public CompositeClipBlock? Composite { get; set; }
 }
 
 public sealed class RenderJobRequest
@@ -455,4 +458,70 @@ public sealed record JobProgress(
     string? Size = null)
 {
     public static JobProgress Stage(string message) => new(ProgressKind.Stage, message);
+}
+
+public sealed class CompositeDefaultsConfig
+{
+    [JsonPropertyName("canvas")] public CompositeCanvasConfig Canvas { get; set; } = new();
+    [JsonPropertyName("voice_profile")] public CompositeVoiceProfile VoiceProfile { get; set; } = new();
+}
+
+public sealed class CompositeClipBlock
+{
+    [JsonPropertyName("segments")] public List<CompositeSegment> Segments { get; set; } = [];
+}
+
+public sealed class CompositeJobManifest
+{
+    [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; } = 1;
+    [JsonPropertyName("mode")] public string Mode { get; set; } = "composite_vo_timeline";
+    [JsonPropertyName("canvas")] public CompositeCanvasConfig Canvas { get; set; } = new();
+    [JsonPropertyName("voice_profile")] public CompositeVoiceProfile VoiceProfile { get; set; } = new();
+    [JsonPropertyName("jobs")] public List<CompositeClipJob> Jobs { get; set; } = [];
+}
+
+public sealed class CompositeCanvasConfig
+{
+    [JsonPropertyName("width")] public int Width { get; set; } = 1080;
+    [JsonPropertyName("height")] public int Height { get; set; } = 1920;
+    [JsonPropertyName("fps")] public int Fps { get; set; } = 30;
+    [JsonPropertyName("bg_blur_sigma")] public double BgBlurSigma { get; set; } = 30;
+    [JsonPropertyName("bg_brightness")] public double BgBrightness { get; set; } = -0.18;
+}
+
+public sealed class CompositeVoiceProfile
+{
+    [JsonPropertyName("engine")] public string Engine { get; set; } = "edge-tts";
+    [JsonPropertyName("voice_id")] public string VoiceId { get; set; } = "en-US-GuyNeural";
+    [JsonPropertyName("rate")] public string Rate { get; set; } = "+5%";
+}
+
+public sealed class CompositeClipJob
+{
+    [JsonPropertyName("clip_id")] public string ClipId { get; set; } = string.Empty;
+    [JsonPropertyName("primary_source_id")] public string PrimarySourceId { get; set; } = string.Empty;
+    [JsonPropertyName("segments")] public List<CompositeSegment> Segments { get; set; } = [];
+}
+
+public sealed class CompositeSegment
+{
+    [JsonPropertyName("seg_id")] public int SegId { get; set; }
+    [JsonPropertyName("role")] public string Role { get; set; } = "body";
+    [JsonPropertyName("vo_text")] public string VoText { get; set; } = string.Empty;
+    [JsonPropertyName("pattern")] public string Pattern { get; set; } = "center_hero";
+    [JsonPropertyName("visual_cue")] public string? VisualCue { get; set; }
+    [JsonPropertyName("anchor")] public CompositeClipRef Anchor { get; set; } = new();
+    [JsonPropertyName("overlay")] public CompositeClipRef? Overlay { get; set; }
+    [JsonPropertyName("badge_text")] public string? BadgeText { get; set; }
+    [JsonPropertyName("transition_in")] public string TransitionIn { get; set; } = "hard_cut";
+    [JsonPropertyName("sfx")] public string? Sfx { get; set; }
+}
+
+public sealed class CompositeClipRef
+{
+    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
+    [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
+    [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
+    [JsonPropertyName("scale")] public double Scale { get; set; } = 1.0;
+    [JsonPropertyName("role")] public string? Role { get; set; }
 }

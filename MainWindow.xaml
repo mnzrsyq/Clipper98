@@ -4,6 +4,18 @@
         xmlns:local="clr-namespace:Clipper98"
         Title="Clipper 98" Icon="pack://application:,,,/assets/clipper98.ico" Height="980" Width="1480" MinHeight="820" MinWidth="1160"
         Background="{DynamicResource FaceBrush}" Foreground="{DynamicResource TextBrush}" FontFamily="Tahoma" FontSize="12" Language="en-US">
+  <Window.Resources>
+    <Style TargetType="Calendar">
+      <Setter Property="Foreground" Value="#111111" />
+      <Setter Property="Background" Value="#FFFFFF" />
+    </Style>
+    <Style TargetType="CalendarDayButton">
+      <Setter Property="Foreground" Value="#111111" />
+    </Style>
+    <Style TargetType="CalendarButton">
+      <Setter Property="Foreground" Value="#111111" />
+    </Style>
+  </Window.Resources>
   <Grid Margin="8">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -294,29 +306,16 @@
             </Grid>
           </GroupBox>
 
-          <GroupBox Grid.Column="2" Header="GOOGLE FLOW &amp; OPENING VIDEO" Background="{DynamicResource WindowBrush}">
+          <GroupBox Grid.Column="2" Header="OPENING INTRO &amp; COMPOSITE GENERATOR" Background="{DynamicResource WindowBrush}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="6">
-              <TextBlock Text="FLOW PROMPT" FontWeight="Bold" Margin="0,0,0,4" />
-              <TextBox x:Name="GoogleFlowPromptBox" MinHeight="80" MaxHeight="140" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6" ToolTip="Flow prompt from the imported .py manifest for the selected clip." />
-              <Button x:Name="CopyFlowPromptButton" Content="COPY FLOW PROMPT" HorizontalAlignment="Right" Padding="12,4" Margin="0,0,0,12" Click="CopyFlowPrompt_Click" />
-              <CheckBox x:Name="AutoWatchDownloadsCheckBox" Content="Auto-move downloaded .jpg from Downloads &amp; advance to next clip" IsChecked="True" Margin="0,0,0,8" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
-
-              <TextBlock Text="OPENING INTRO" FontWeight="Bold" Margin="0,0,0,4" />
-              <ComboBox x:Name="OpeningIntroModeBox" SelectionChanged="OpeningIntroMode_Changed" SelectedIndex="0" Margin="0,0,0,10" ToolTip="Pilih jenis video pembuka sebelum klip utama.">
-                <ComboBoxItem Content="None (No Opening)" Tag="none" />
-                <ComboBoxItem Content="Motion Composite (Hero Frame)" Tag="motion" />
-                <ComboBoxItem Content="Google Flow Asset" Tag="flow" />
+              <TextBlock Text="OPENING INTRO MODE" FontWeight="Bold" Margin="0,0,0,4" />
+              <ComboBox x:Name="OpeningIntroModeBox" SelectionChanged="OpeningIntroMode_Changed" SelectedIndex="0" Margin="0,0,0,10" ToolTip="Pilih mode Opening Intro: None (tanpa cold-opening) atau Composite Generator (4-Layer FFmpeg + Audio-First TTS dari blok composite di CLIPPER_JOB).">
+                <ComboBoxItem Content="None (Tanpa Opening)" Tag="none" />
+                <ComboBoxItem Content="Composite Generator (4-Layer)" Tag="composite" />
               </ComboBox>
-              <TextBlock Text="Google Flow assets downloaded into the output folder are detected automatically." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
-              <TextBlock Text="DETECTED ASSET" FontWeight="Bold" Margin="0,0,0,4" />
-              <TextBox x:Name="GoogleFlowAssetPathBox" IsReadOnly="True" Margin="0,0,0,8" />
-              <StackPanel Orientation="Horizontal">
-                <Button x:Name="RefreshGoogleFlowButton" Content="REFRESH" Padding="10,4" Click="RefreshGoogleFlow_Click" />
-                <Button x:Name="BrowseGoogleFlowButton" Content="BROWSE" Padding="10,4" Margin="8,0,0,0" Click="BrowseGoogleFlow_Click" />
-              </StackPanel>
-              <TextBlock x:Name="GoogleFlowStatusText" Text="No Google Flow asset detected in output folder." Foreground="{DynamicResource MutedTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" />
-              <CheckBox x:Name="ThumbnailVoEnabledCheckBox" Content="Enable Voice-Over (VO) on Opening / Google Flow Intro" IsChecked="True" Margin="0,12,0,0" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
+              <CheckBox x:Name="CompositeIntroSubtitleCheckBox" Content="Include Tab 1 Subtitle on Composite Intro (Whisper)" IsChecked="True" Margin="0,4,0,0" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
+              <CheckBox x:Name="ThumbnailVoEnabledCheckBox" Content="Enable Voice-Over (VO) on Composite / Opening" IsChecked="True" Margin="0,8,0,0" Checked="ThumbnailOption_Changed" Unchecked="ThumbnailOption_Changed" />
               <Expander x:Name="NarrationSettingsExpander" Header="VOICE-OVER (VO) SETTINGS" IsExpanded="True" Margin="0,8,0,0">
                 <StackPanel x:Name="NarrationSettingsPanel" Margin="4,6,8,0">
                   <TextBlock Text="TEXT-TO-SPEECH ENGINE" FontWeight="Bold" Margin="0,0,0,3" />
@@ -377,7 +376,6 @@
                   <TextBlock x:Name="YouTubeConnectionStatusText" Text="Not connected. Connect a YouTube channel to upload scheduled videos." Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,5,12,0" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <ComboBox x:Name="YouTubeBrowserBox" Width="150" Height="26" MinHeight="24" Margin="0,0,0,6" DisplayMemberPath="Name" ToolTip="Pilih browser untuk login akun Google/YouTube" />
                   <Button x:Name="YouTubeConnectionButton" Content="CONNECT YOUTUBE" MinWidth="150" Height="30" Click="YouTubeConnection_Click" />
                   <Button x:Name="CustomizeSlotsButton" Content="CUSTOMIZE SLOTS" MinWidth="150" Height="26" Margin="0,6,0,0" Click="CustomizeSlots_Click" ToolTip="Ubah jumlah slot dan jam publikasi harian" />
                 </StackPanel>
@@ -474,7 +472,7 @@
 
     <Border x:Name="EditorFooter" Grid.Row="4" Background="{DynamicResource WindowBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="9" Margin="0,8,0,0">
       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /><ColumnDefinition Width="135" /><ColumnDefinition Width="145" /><ColumnDefinition Width="95" /></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="125" /><ColumnDefinition Width="155" /></Grid.ColumnDefinitions>
         <StackPanel>
           <TextBlock Text="OUTPUT FOLDER" FontWeight="Bold" />
           <DockPanel Margin="0,3,8,0">
@@ -484,7 +482,6 @@
         </StackPanel>
         <Button x:Name="OpenFolderButton" Grid.Column="1" Content="OPEN FOLDER" Margin="8,17,0,0" Height="32" Click="OpenFolderButton_Click" />
         <Button x:Name="RenderButton" Grid.Column="2" Content="RENDER" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="RenderButton_Click" IsEnabled="False" />
-        <Button x:Name="CancelButton" Grid.Column="3" Content="CANCEL" Margin="8,17,0,0" Height="32" Click="CancelButton_Click" IsEnabled="False" />
       </Grid>
     </Border>
 

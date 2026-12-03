@@ -215,83 +215,10 @@ public sealed class ClipPipeline
 
         try
         {
-            var hasGoogleFlowIntro = useGoogleFlowIntro && !string.IsNullOrWhiteSpace(googleFlowAssetPath) && File.Exists(googleFlowAssetPath);
-            if (!hasGoogleFlowIntro && clip.EnableOpeningMotion && thumbnailStyle.HookEnabled && !preserveSourceAspectRatio)
-            {
-                string? coldOpenVoPath = null;
-                string? coldOpenAssPath = null;
-                var spokenHookText = !string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook.Trim() : hookText;
-
-                if (clip.EnableColdOpenVo && !string.IsNullOrWhiteSpace(spokenHookText))
-                {
-                    try
-                    {
-                        progress.Report(JobProgress.Stage("Membuat VO Cold-Open Hook..."));
-                        coldOpenVoPath = await _tts.GenerateAsync(spokenHookText, ttsOptions, progress, ct);
-                        var voProbe = await MediaProbe.ProbeAsync(coldOpenVoPath, ct);
-                        if (useSubtitles && voProbe.DurationSeconds is > 0.2)
-                        {
-                            coldOpenAssPath = Path.Combine(job, "cold_open_caption.ass");
-                            CaptionWriter.WriteAss(coldOpenAssPath,
-                            [
-                                new SubtitleCue
-                                {
-                                    Start = 0.05,
-                                    End = voProbe.DurationSeconds.Value + 0.10,
-                                    Text = spokenHookText
-                                }
-                            ], style);
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        progress.Report(JobProgress.Stage($"VO Cold-Open dilewati ({ex.Message}); lanjut dengan audio klip."));
-                        coldOpenVoPath = null;
-                        coldOpenAssPath = null;
-                    }
-                }
-
-                progress.Report(JobProgress.Stage($"Rendering Opening Video Motion Composite ({openingDuration:0.#}s)..."));
-                var openingMp4 = Path.Combine(job, "opening_motion.mp4");
-                await ThumbnailComposer.RenderOpeningMotionCompositeAsync(
-                    source, relativeHero, hookText, openingMp4, job, cropExpression,
-                    clip.PreserveFullFrame, thumbnailStyle, openingDuration, ct, fullFrameSegments, perf,
-                    coldOpenVoPath, ttsOptions, coldOpenAssPath);
-
-                var mainRenderedMp4 = Path.Combine(job, "main_rendered.mp4");
-                await _renderer.RenderAsync(source, assFile, mainRenderedMp4, job, cropExpression, clip.PreserveFullFrame,
-                    fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
-                    sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
-
-                progress.Report(JobProgress.Stage($"Menyatukan Cold-Open ke video utama (transisi: {transitionPreset})..."));
-                await ThumbnailComposer.PrependOpeningToVideoAsync(
-                    openingMp4, mainRenderedMp4, output, job, ct, perf, transitionPreset);
-                var metadataTitle = !string.IsNullOrWhiteSpace(clip.YouTubeTitle) ? clip.YouTubeTitle : clip.DisplayTitle;
-                var metadataDescription = clip.YouTubeDescription ?? string.Empty;
-                await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
-            }
-            else
-            {
-                await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
-                    fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                    useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
-                    sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
-            }
-
-            if (hasGoogleFlowIntro)
-            {
-                var introHookText = !string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : hookText;
-                await PrependGoogleFlowIntroAsync(
-                    output, googleFlowAssetPath!, introHookText, clip.EnableColdOpenVo, ttsOptions, job, perf, progress, ct);
-                var metadataTitle = !string.IsNullOrWhiteSpace(clip.YouTubeTitle) ? clip.YouTubeTitle : clip.DisplayTitle;
-                var metadataDescription = clip.YouTubeDescription ?? string.Empty;
-                await VideoMetadataCodec.WriteAsync(output, metadataTitle, metadataDescription, job, ct, clip.PublishDay, clip.PublishSlot);
-            }
+            await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
+                fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
+                useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
+                sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
         }
         catch
         {

@@ -79,23 +79,15 @@ public partial class MainWindow : Window
         SmartCropBox.IsChecked = _settings.SmartCropEnabled;
         SetCombo(LanguageBox, _settings.SubtitleLanguage);
         LoadSavedSubtitlePresets(_settings.SelectedSubtitlePreset);
-        YouTubeBrowserBox.ItemsSource = YouTubeUploadService.DetectInstalledBrowsers();
-        YouTubeBrowserBox.SelectedIndex = 0;
+        // Browser selection is now shown in a modal dialog when Connect YouTube is clicked.
         if (_settings.SavedCaptionStyle is not null)
         {
             _updatingClipControls = true;
             ApplyCaptionStyle(_settings.SavedCaptionStyle);
             _updatingClipControls = false;
         }
-        AutoWatchDownloadsCheckBox.IsChecked = _settings.AutoWatchDownloads;
-        var openingMode = _settings.UseGoogleFlowIntro ? "flow" : (_settings.EnableOpeningMotion ? "motion" : "none");
-        SetCombo(OpeningIntroModeBox, openingMode);
+        SetCombo(OpeningIntroModeBox, "none");
         ThumbnailVoEnabledCheckBox.IsChecked = _settings.EnableColdOpenVo;
-        if (!string.IsNullOrWhiteSpace(_settings.GoogleFlowAssetPath) && File.Exists(_settings.GoogleFlowAssetPath))
-        {
-            GoogleFlowAssetPathBox.Text = _settings.GoogleFlowAssetPath;
-            GoogleFlowStatusText.Text = $"Selected: {Path.GetFileName(_settings.GoogleFlowAssetPath)}";
-        }
         FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
         Closing += (_, _) =>
         {
@@ -203,12 +195,10 @@ public partial class MainWindow : Window
         _settings.UseShortClipSubtitles = ShortClipSubtitleCheckBox?.IsChecked == true;
         _settings.UseCondensedSubtitles = CondensedSubtitleCheckBox?.IsChecked == true;
         _settings.SmartCropEnabled = SmartCropBox?.IsChecked == true;
-        _settings.AutoWatchDownloads = AutoWatchDownloadsCheckBox?.IsChecked == true;
-        var openingMode = SelectedText(OpeningIntroModeBox, "none");
-        _settings.UseGoogleFlowIntro = string.Equals(openingMode, "flow", StringComparison.OrdinalIgnoreCase);
-        _settings.EnableOpeningMotion = string.Equals(openingMode, "motion", StringComparison.OrdinalIgnoreCase);
+        _settings.UseGoogleFlowIntro = false;
+        _settings.EnableOpeningMotion = false;
         _settings.EnableColdOpenVo = ThumbnailVoEnabledCheckBox?.IsChecked == true;
-        _settings.GoogleFlowAssetPath = GoogleFlowAssetPathBox?.Text?.Trim() ?? string.Empty;
+        _settings.GoogleFlowAssetPath = string.Empty;
         SettingsStore.Save(_settings);
     }
 
@@ -300,12 +290,14 @@ public partial class MainWindow : Window
             ? new (string Label, string Id)[]
             {
                 ("Gadis · Indonesia", "id-ID-GadisNeural"),
-                ("Ardi · Indonesia", "id-ID-ArdiNeural")
+                ("Ardi · Indonesia", "id-ID-ArdiNeural"),
+                ("EDGE-TTS-US-GUY · US English", "en-US-GuyNeural")
             }
             : provider == "fish"
             ? new (string Label, string Id)[]
             {
-                ("Budi · Indonesia", "budi")
+                ("Budi · Indonesia", "budi"),
+                ("FISH-US-MALE · US English (Deep Male)", "FISH-US-MALE")
             }
             : new (string Label, string Id)[] { ("Budi · Indonesia", "budi") };
 
@@ -359,17 +351,22 @@ public partial class MainWindow : Window
     {
         var dialog = new WpfOpenFileDialog
         {
-            Title = "Select a Clipper manifest from Gemini",
+            Title = "Select Clipper manifest(s) from Gemini (multi-select up to 50 clips)",
             Filter = "Clipper Python manifest (*.py)|*.py|All files (*.*)|*.*",
             CheckFileExists = true,
-            Multiselect = false
+            Multiselect = true
         };
         if (dialog.ShowDialog(this) != true) return;
 
         try
         {
             ToggleBusy(true);
-            var loaded = ClipperJobScript.Load(dialog.FileName);
+            var loaded = ClipperJobScript.Load(dialog.FileNames[0]);
+            for (var batchIdx = 1; batchIdx < dialog.FileNames.Length; batchIdx++)
+            {
+                var next = ClipperJobScript.Load(dialog.FileNames[batchIdx]);
+                ClipperJobScript.Merge(loaded.Manifest, loaded.Clips, next.Manifest, next.Clips, batchIdx + 1);
+            }
             if (loaded.Warning is not null
                 && WpfMessageBox.Show(this, loaded.Warning, "Manifest terpotong", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
@@ -481,6 +478,34 @@ public partial class MainWindow : Window
 
             var selected = _clips.Where(c => c.IsSelected).ToList();
             var fallbackUrl = UrlBox.Text.Trim();
+            var isCompositeMode = string.Equals(SelectedText(OpeningIntroModeBox, "none"), "composite", StringComparison.OrdinalIgnoreCase);
+            var includeIntroSub = CompositeIntroSubtitleCheckBox?.IsChecked == true;
+            CompositeJobManifest? activeCompositeManifest = null;
+            Dictionary<string, string>? compositeSourcePaths = null;
+            Dictionary<string, double>? compositeSourceOffsets = null;
+            if (isCompositeMode)
+            {
+                var jobsWithComposite = selected
+                    .Where(c => c.Composite?.Segments is { Count: > 0 })
+                    .Select(c => new CompositeClipJob
+                    {
+                        ClipId = c.Name,
+                        PrimarySourceId = c.SourceId,
+                        Segments = c.Composite!.Segments
+                    })
+                    .ToList();
+                if (jobsWithComposite.Count > 0)
+                {
+                    activeCompositeManifest = new CompositeJobManifest
+                    {
+                        Canvas = _manifest?.CompositeDefaults?.Canvas ?? new CompositeCanvasConfig(),
+                        VoiceProfile = _manifest?.CompositeDefaults?.VoiceProfile ?? new CompositeVoiceProfile(),
+                        Jobs = jobsWithComposite
+                    };
+                    (compositeSourcePaths, compositeSourceOffsets) = await PrepareCompositeSourcesAsync(
+                        activeCompositeManifest, fallbackUrl, p => OnRenderProgress(p, 0, selected.Count), cts.Token);
+                }
+            }
             var isCondensed = _manifest?.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase) == true;
             var preserveSourceAspect = isCondensed && SelectedText(CondensedAspectBox, "source") == "source";
             var useFourByFiveFrame = isCondensed && !preserveSourceAspect;
@@ -554,7 +579,15 @@ public partial class MainWindow : Window
 
     private void DeletePresetButton_Click(object sender, RoutedEventArgs e) => DeleteSubtitlePresetButton_Click(sender, e);
     private void SavePresetButton_Click(object sender, RoutedEventArgs e) => SaveSubtitlePresetButton_Click(sender, e);
-    private void RenderButton_Click(object sender, RoutedEventArgs e) => FlowRenderVideoButton_Click(sender, e);
+    private void RenderButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cts is not null)
+        {
+            CancelButton_Click(sender, e);
+            return;
+        }
+        FlowRenderVideoButton_Click(sender, e);
+    }
 
     private async void FlowRenderVideoButton_Click(object sender, RoutedEventArgs e)
     {
@@ -616,6 +649,35 @@ public partial class MainWindow : Window
             WorkProgress.IsIndeterminate = true;
 
             var fallbackUrl = UrlBox.Text.Trim();
+            var isCompositeMode = string.Equals(SelectedText(OpeningIntroModeBox, "none"), "composite", StringComparison.OrdinalIgnoreCase);
+            var includeIntroSub = CompositeIntroSubtitleCheckBox?.IsChecked == true;
+            CompositeJobManifest? activeCompositeManifest = null;
+            Dictionary<string, string>? compositeSourcePaths = null;
+            Dictionary<string, double>? compositeSourceOffsets = null;
+            if (isCompositeMode)
+            {
+                var jobsWithComposite = selected
+                    .Where(c => c.Composite?.Segments is { Count: > 0 })
+                    .Select(c => new CompositeClipJob
+                    {
+                        ClipId = c.Name,
+                        PrimarySourceId = c.SourceId,
+                        Segments = c.Composite!.Segments
+                    })
+                    .ToList();
+                if (jobsWithComposite.Count > 0)
+                {
+                    activeCompositeManifest = new CompositeJobManifest
+                    {
+                        Canvas = _manifest?.CompositeDefaults?.Canvas ?? new CompositeCanvasConfig(),
+                        VoiceProfile = _manifest?.CompositeDefaults?.VoiceProfile ?? new CompositeVoiceProfile(),
+                        Jobs = jobsWithComposite
+                    };
+                    (compositeSourcePaths, compositeSourceOffsets) = await PrepareCompositeSourcesAsync(
+                        activeCompositeManifest, fallbackUrl, p => OnRenderProgress(p, 0, selected.Count), cts.Token);
+                }
+            }
+
             using var gate = new SemaphoreSlim(maxParallel, maxParallel);
             var tasks = selected.Select(async (clip, index) =>
             {
@@ -662,8 +724,18 @@ public partial class MainWindow : Window
                     };
 
                     var progress = new Progress<JobProgress>(p => OnRenderProgress(p, index, selected.Count));
+                    var compositeJob = activeCompositeManifest?.Jobs.FirstOrDefault(j => string.Equals(j.ClipId, clip.Name, StringComparison.OrdinalIgnoreCase));
+                    if (compositeJob is not null)
+                        renderClip.Hook = string.Empty; // Priority: use composite.segments VO instead of hook
+                    var clipUseSubtitles = compositeJob is not null && includeIntroSub ? false : useSubtitles;
                     var file = await RenderViaCliAsync(clipUrl, clipScan, renderClip, style, thumbnailStyle, outputFolder, language, subtitleSource,
-                        framePath, useSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, performance, progress, cts.Token);
+                        framePath, clipUseSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, performance, progress, cts.Token);
+                    if (compositeJob is not null && activeCompositeManifest is not null && compositeSourcePaths is not null && compositeSourceOffsets is not null)
+                    {
+                        await ApplyCompositeIntroAsync(
+                            file, compositeJob, activeCompositeManifest, compositeSourcePaths, compositeSourceOffsets,
+                            ttsOptions, includeIntroSub && useSubtitles, language, style, performance, progress, cts.Token);
+                    }
                     var done = Interlocked.Increment(ref completedCount);
                     await Dispatcher.InvokeAsync(() =>
                     {
@@ -796,8 +868,8 @@ public partial class MainWindow : Window
             OpeningTransitionPreset = clip.OpeningTransitionPreset,
             UseSubtitles = useSubtitles,
             UseNarration = useNarration,
-            UseGoogleFlowIntro = string.Equals(SelectedText(OpeningIntroModeBox, "none"), "flow", StringComparison.OrdinalIgnoreCase),
-            GoogleFlowAssetPath = string.IsNullOrWhiteSpace(GoogleFlowAssetPathBox.Text) ? null : GoogleFlowAssetPathBox.Text.Trim(),
+            UseGoogleFlowIntro = false,
+            GoogleFlowAssetPath = null,
             TtsOptions = ttsOptions,
             PreserveSourceAspectRatio = preserveSourceAspect,
             UseFourByFiveContentFrame = useFourByFiveFrame,
@@ -1045,7 +1117,7 @@ public partial class MainWindow : Window
             if (ThumbnailClipList.SelectedIndex < 0 && _clips.Count > 0)
                 ThumbnailClipList.SelectedIndex = 0;
             StartDownloadsWatcher();
-            RefreshGoogleFlowAssets();
+
         }
         else
         {
@@ -1111,7 +1183,6 @@ public partial class MainWindow : Window
 
         await Dispatcher.InvokeAsync(() =>
         {
-            if (AutoWatchDownloadsCheckBox?.IsChecked != true) return;
             if (ThumbnailClipList.SelectedItem is not ClipCandidate clip) return;
             var outputFolder = OutputBox.Text;
             if (string.IsNullOrWhiteSpace(outputFolder)) return;
@@ -1123,20 +1194,7 @@ public partial class MainWindow : Window
             {
                 if (File.Exists(destPath)) File.Delete(destPath);
                 File.Move(e.FullPath, destPath);
-                GoogleFlowAssetPathBox.Text = destPath;
-                GoogleFlowStatusText.Text = $"Moved to {Path.GetFileName(destPath)}";
                 WriteLog($"Thumbnail saved for {clip.Name}: {destPath}");
-
-                var nextIndex = ThumbnailClipList.SelectedIndex + 1;
-                if (nextIndex < _clips.Count)
-                {
-                    ThumbnailClipList.SelectedIndex = nextIndex;
-                    SetStatus($"STATUS: Thumbnail saved for {clip.Name}. Switched to {_clips[nextIndex].Name}.");
-                }
-                else
-                {
-                    SetStatus($"STATUS: Thumbnail saved for {clip.Name}. All clips completed!");
-                }
             }
             catch (Exception ex)
             {
@@ -1147,20 +1205,6 @@ public partial class MainWindow : Window
 
     private void ThumbnailClipList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (GoogleFlowPromptBox is null) return;
-        GoogleFlowPromptBox.Text = (ThumbnailClipList.SelectedItem as ClipCandidate)?.FlowPrompt ?? string.Empty;
-    }
-
-    private void CopyFlowPrompt_Click(object sender, RoutedEventArgs e)
-    {
-        var prompt = GoogleFlowPromptBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(prompt))
-        {
-            SetStatus("STATUS: No flow prompt for the selected clip.", true);
-            return;
-        }
-        System.Windows.Clipboard.SetText(prompt);
-        SetStatus("STATUS: Flow prompt copied to clipboard.");
     }
 
     private void ThumbnailRemoveSelected_Click(object sender, RoutedEventArgs e)
@@ -1181,55 +1225,140 @@ public partial class MainWindow : Window
         RenderButton.IsEnabled = false;
     }
 
-    private void RefreshGoogleFlow_Click(object sender, RoutedEventArgs e) => RefreshGoogleFlowAssets();
-
-    private void RefreshGoogleFlowAssets()
+    private async Task<(Dictionary<string, string> Paths, Dictionary<string, double> Offsets)> PrepareCompositeSourcesAsync(
+        CompositeJobManifest manifest, string fallbackUrl, Action<JobProgress> report, CancellationToken ct)
     {
-        var folder = OutputBox.Text;
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        var ytdlp = new YtDlpService();
+        var srcCacheDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Clipper98", "Cache", "composite_sources");
+        Directory.CreateDirectory(srcCacheDir);
+        static string CacheKey(string url, double start, double end)
         {
-            GoogleFlowAssetPathBox.Text = string.Empty;
-            GoogleFlowStatusText.Text = "Output folder does not exist.";
-            return;
+            var raw = $"{url}|{start:0.00}|{end:0.00}";
+            var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw));
+            return Convert.ToHexString(hash)[..16].ToLowerInvariant();
         }
-
-        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp4", ".png", ".jpg", ".jpeg" };
-        var latest = new DirectoryInfo(folder)
-            .EnumerateFiles()
-            .Where(f => extensions.Contains(f.Extension) && !f.Name.Contains("_clip_", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(f => f.LastWriteTimeUtc)
-            .FirstOrDefault();
-
-        if (latest is not null)
+        var sourceRanges = new Dictionary<string, (double Min, double Max)>(StringComparer.OrdinalIgnoreCase);
+        void TrackRange(string? sid, double s, double e)
         {
-            GoogleFlowAssetPathBox.Text = latest.FullName;
-            GoogleFlowStatusText.Text = $"Detected: {latest.Name} ({latest.LastWriteTime:HH:mm:ss})";
-            if (_windowReady)
+            if (string.IsNullOrWhiteSpace(sid)) return;
+            if (!sourceRanges.TryGetValue(sid, out var cur))
+                sourceRanges[sid] = (s, e);
+            else
+                sourceRanges[sid] = (Math.Min(cur.Min, s), Math.Max(cur.Max, e));
+        }
+        foreach (var job in manifest.Jobs)
+        {
+            foreach (var seg in job.Segments)
             {
-                _settings.GoogleFlowAssetPath = latest.FullName;
-                SettingsStore.Save(_settings);
+                TrackRange(seg.Anchor.SourceId, seg.Anchor.StartSeconds, seg.Anchor.EndSeconds);
+                if (seg.Overlay is not null)
+                    TrackRange(seg.Overlay.SourceId, seg.Overlay.StartSeconds, seg.Overlay.EndSeconds);
             }
         }
-        else
+
+        var sourcePaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var sourceOffsets = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (_manifest is not null)
         {
-            GoogleFlowAssetPathBox.Text = string.Empty;
-            GoogleFlowStatusText.Text = "No Google Flow asset detected in output folder.";
+            foreach (var src in _manifest.Sources)
+            {
+                if (string.IsNullOrWhiteSpace(src.SourceId) || string.IsNullOrWhiteSpace(src.Url)) continue;
+                if (!sourceRanges.TryGetValue(src.SourceId, out var range)) continue;
+                var dlStart = Math.Max(0, range.Min - 2.0);
+                var dlEnd = Math.Max(dlStart + 2.0, range.Max + 2.0);
+                var dest = Path.Combine(srcCacheDir, $"{src.SourceId}_{CacheKey(src.Url, dlStart, dlEnd)}.mp4");
+                if (!File.Exists(dest) || new FileInfo(dest).Length <= 1024)
+                    await ytdlp.DownloadSectionAsync(src.Url, dlStart, dlEnd, dest, srcCacheDir, report, ct);
+                sourcePaths[src.SourceId] = dest;
+                sourceOffsets[src.SourceId] = dlStart;
+            }
         }
+        if (sourcePaths.Count == 0 && !string.IsNullOrWhiteSpace(fallbackUrl) && sourceRanges.TryGetValue("source_01", out var fallbackRange))
+        {
+            var dlStart = Math.Max(0, fallbackRange.Min - 2.0);
+            var dlEnd = Math.Max(dlStart + 2.0, fallbackRange.Max + 2.0);
+            var dest = Path.Combine(srcCacheDir, $"source_01_{CacheKey(fallbackUrl, dlStart, dlEnd)}.mp4");
+            if (!File.Exists(dest) || new FileInfo(dest).Length <= 1024)
+                await ytdlp.DownloadSectionAsync(fallbackUrl, dlStart, dlEnd, dest, srcCacheDir, report, ct);
+            sourcePaths["source_01"] = dest;
+            sourceOffsets["source_01"] = dlStart;
+        }
+        return (sourcePaths, sourceOffsets);
     }
 
-    private void BrowseGoogleFlow_Click(object sender, RoutedEventArgs e)
+    private static async Task ApplyCompositeIntroAsync(
+        string mainClipPath,
+        CompositeClipJob compositeJob,
+        CompositeJobManifest compositeManifest,
+        IReadOnlyDictionary<string, string> sourcePaths,
+        IReadOnlyDictionary<string, double> sourceOffsets,
+        TtsOptions ttsOptions,
+        bool runWhisperAfterConcat,
+        string language,
+        CaptionStyle style,
+        RenderPerformanceOptions performance,
+        IProgress<JobProgress> progress,
+        CancellationToken ct)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog
+        var ffmpeg = ProcessRunner.FindTool("ffmpeg")
+            ?? throw new FileNotFoundException("ffmpeg.exe tidak ditemukan.");
+        var workDir = Path.Combine(Path.GetTempPath(), "Clipper98", "composite_merge", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+
+        try
         {
-            Title = "Select Google Flow Asset",
-            Filter = "Media Files|*.mp4;*.png;*.jpg;*.jpeg|All Files|*.*"
-        };
-        if (dialog.ShowDialog() == true)
+            var introPath = Path.Combine(workDir, "intro_composite.mp4");
+            var compiler = new CompositeVideoCompiler();
+            await compiler.CompileJobAsync(
+                compositeManifest, compositeJob, sourcePaths, introPath,
+                ttsOptions, skipColdOpening: false, performance, progress, ct, sourceOffsets);
+
+            var mainCopyPath = Path.Combine(workDir, "main_clip.mp4");
+            File.Move(mainClipPath, mainCopyPath, overwrite: true);
+
+            var mergedPath = runWhisperAfterConcat ? Path.Combine(workDir, "merged_raw.mp4") : mainClipPath;
+            progress.Report(JobProgress.Stage($"[{compositeJob.ClipId}] Menggabungkan Intro Composite + Klip Utama..."));
+            var concatRes = await ProcessRunner.RunAsync(ffmpeg,
+            [
+                "-y",
+                "-i", introPath,
+                "-i", mainCopyPath,
+                "-filter_complex",
+                "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v0];" +
+                "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v1];" +
+                "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];" +
+                "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1];" +
+                "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]",
+                "-map", "[vout]", "-map", "[aout]",
+                "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k",
+                mergedPath
+            ], workDir, null, ct);
+            if (concatRes.ExitCode != 0)
+                throw new InvalidOperationException("Gagal menggabungkan Intro Composite + Klip Utama: " + concatRes.Tail(8));
+
+            if (runWhisperAfterConcat)
+            {
+                progress.Report(JobProgress.Stage($"[{compositeJob.ClipId}] Menjalankan Whisper pada video gabungan (Intro + Klip Utama)..."));
+                var wavPath = Path.Combine(workDir, "merged_audio.wav");
+                await ProcessRunner.RunAsync(ffmpeg, ["-y", "-i", mergedPath, "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", wavPath], workDir, null, ct);
+                var whisper = new WhisperService();
+                var cues = await whisper.TranscribeAsync(wavPath, language, workDir, ct);
+                var assPath = Path.Combine(workDir, "merged_subs.ass");
+                CaptionWriter.WriteAss(assPath, cues, style);
+                var escapedAss = assPath.Replace("\\", "/").Replace(":", "\\:");
+                var burnRes = await ProcessRunner.RunAsync(ffmpeg,
+                    ["-y", "-i", mergedPath, "-vf", $"ass='{escapedAss}'", "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-c:a", "copy", mainClipPath],
+                    workDir, null, ct);
+                if (burnRes.ExitCode != 0)
+                    throw new InvalidOperationException("Gagal burn subtitle Tab 1 ke video gabungan: " + burnRes.Tail(8));
+            }
+        }
+        finally
         {
-            GoogleFlowAssetPathBox.Text = dialog.FileName;
-            GoogleFlowStatusText.Text = $"Selected: {Path.GetFileName(dialog.FileName)}";
-            _settings.GoogleFlowAssetPath = dialog.FileName;
-            SettingsStore.Save(_settings);
+            try { if (Directory.Exists(workDir)) Directory.Delete(workDir, true); } catch { }
         }
     }
 
@@ -1524,6 +1653,35 @@ public partial class MainWindow : Window
         UpdateUploadQueueSummary();
     }
 
+    private BrowserOption? PromptSelectBrowser()
+    {
+        var browsers = YouTubeUploadService.DetectInstalledBrowsers();
+        var win = new Window
+        {
+            Title = "Pilih Browser untuk Login YouTube",
+            Width = 360,
+            Height = 165,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (System.Windows.Media.Brush)FindResource("FaceBrush"),
+            Foreground = (System.Windows.Media.Brush)FindResource("TextBrush")
+        };
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        panel.Children.Add(new TextBlock { Text = "Pilih browser untuk membuka login Google/YouTube:", Margin = new Thickness(0, 0, 0, 8) });
+        var combo = new System.Windows.Controls.ComboBox { ItemsSource = browsers, DisplayMemberPath = "Name", SelectedIndex = 0, Height = 28 };
+        panel.Children.Add(combo);
+        var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var okBtn = new System.Windows.Controls.Button { Content = "CONNECT", Width = 90, Height = 28, IsDefault = true };
+        var cancelBtn = new System.Windows.Controls.Button { Content = "CANCEL", Width = 80, Height = 28, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
+        okBtn.Click += (_, _) => { win.DialogResult = true; win.Close(); };
+        btnRow.Children.Add(okBtn);
+        btnRow.Children.Add(cancelBtn);
+        panel.Children.Add(btnRow);
+        win.Content = panel;
+        return win.ShowDialog() == true ? combo.SelectedItem as BrowserOption : null;
+    }
+
     private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
     {
         if (_youtubeService is not null)
@@ -1572,7 +1730,8 @@ public partial class MainWindow : Window
         SetStatus("STATUS: Opening Google sign-in...");
         try
         {
-            var selectedBrowser = YouTubeBrowserBox.SelectedItem as BrowserOption;
+        var selectedBrowser = PromptSelectBrowser();
+        if (selectedBrowser is null) return;
             _youtubeService = await _youtubeUploader.ConnectAsync(
                 _settings.YouTubeClientSecretsJson,
                 selectedBrowser?.ExecutablePath,
@@ -3057,12 +3216,11 @@ public partial class MainWindow : Window
         PositionYSlider.IsEnabled = !busy;
         ThumbnailVoEnabledCheckBox.IsEnabled = !busy;
         OpeningIntroModeBox.IsEnabled = !busy;
-        AutoWatchDownloadsCheckBox.IsEnabled = !busy;
-        RenderButton.IsEnabled = !busy && ClipList.SelectedItem is not null;
+        RenderButton.Content = busy ? "CANCEL" : "RENDER";
+        RenderButton.IsEnabled = busy || ClipList.SelectedItem is not null || _clips.Any(c => c.IsSelected);
         if (FlowRenderVideoButton is not null) FlowRenderVideoButton.IsEnabled = !busy && _clips.Any(c => c.IsSelected);
         if (FlowUseThumbnailCheckBox is not null) FlowUseThumbnailCheckBox.IsEnabled = !busy;
         ClearOutputFolderButton.IsEnabled = !busy;
-        CancelButton.IsEnabled = busy;
         SetupButton.IsEnabled = !busy;
         EditorModeButton.IsEnabled = !busy;
         ThumbnailModeButton.IsEnabled = !busy;

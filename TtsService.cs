@@ -22,6 +22,7 @@ public sealed class TtsService
     private const string FishEndpoint = "https://api.fish.audio/v1/tts";
     private const string FishModel = "s2.1-pro-free";
     private const string BudiVoiceId = "5517071fef3e4a31aaa00c8cbf303a82";
+    private const string FishUsMaleVoiceId = "728f6ff2240d49308e8137ffe66008e2";
 
     public async Task<string> GenerateAsync(string text, TtsOptions options, IProgress<JobProgress> progress, CancellationToken ct)
     {
@@ -134,7 +135,12 @@ public sealed class TtsService
 
         progress.Report(JobProgress.Stage("Generating narration with Fish Audio S2.1 Pro Free..."));
         var speed = Math.Clamp(1d + options.RatePercent / 100d, 0.5d, 2d);
-        var voiceId = options.Voice == "budi" ? BudiVoiceId : options.Voice;
+        var voiceId = options.Voice switch
+        {
+            "budi" => BudiVoiceId,
+            "FISH-US-MALE" => FishUsMaleVoiceId,
+            _ => options.Voice
+        };
         var payload = JsonSerializer.Serialize(new
         {
             text,
@@ -166,7 +172,12 @@ public sealed class TtsService
         EnsureGeneratedAudio(destination);
     }
 
-    private static string NormalizeEdgeVoice(string voice) => voice is "id-ID-GadisNeural" or "id-ID-ArdiNeural" ? voice : "id-ID-GadisNeural";
+    private static string NormalizeEdgeVoice(string voice) => voice switch
+    {
+        "id-ID-GadisNeural" or "id-ID-ArdiNeural" or "en-US-GuyNeural" => voice,
+        "EDGE-TTS-US-GUY" => "en-US-GuyNeural",
+        _ => "id-ID-GadisNeural"
+    };
 
     private static string FormatEdgeRate(int ratePercent)
     {

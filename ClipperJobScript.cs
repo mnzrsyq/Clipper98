@@ -89,7 +89,8 @@ public static class ClipperJobScript
                 YouTubeTitle = clip.YouTubeTitle,
                 YouTubeDescription = clip.YouTubeDescription,
                 Day = clip.PublishDay,
-                Slot = clip.PublishSlot
+                Slot = clip.PublishSlot,
+                Composite = clip.Composite
             }).ToList();
         }
 
@@ -98,6 +99,67 @@ public static class ClipperJobScript
         var tempPath = path + ".tmp";
         File.WriteAllText(tempPath, "CLIPPER_JOB = " + python + Environment.NewLine, new System.Text.UTF8Encoding(false));
         File.Move(tempPath, path, true);
+    }
+
+    /// <summary>Merges an incoming batch manifest into the active manifest/clips (up to 50 clips) with auto-namespacing.</summary>
+    public static void Merge(
+        ClipperJobManifest targetManifest,
+        List<ClipCandidate> targetClips,
+        ClipperJobManifest incomingManifest,
+        List<ClipCandidate> incomingClips,
+        int batchIndex)
+    {
+        const int maxBatchClips = 50;
+        var sourceIdMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var src in incomingManifest.Sources)
+        {
+            var existing = targetManifest.Sources.FirstOrDefault(s =>
+                string.Equals(s.Url?.Trim(), src.Url?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                sourceIdMap[src.SourceId] = existing.SourceId;
+            }
+            else
+            {
+                var newId = targetManifest.Sources.Any(s => string.Equals(s.SourceId, src.SourceId, StringComparison.OrdinalIgnoreCase))
+                    ? $"b{batchIndex}_{src.SourceId}"
+                    : src.SourceId;
+                sourceIdMap[src.SourceId] = newId;
+                targetManifest.Sources.Add(new ClipperJobSource
+                {
+                    SourceId = newId,
+                    Platform = src.Platform,
+                    Url = src.Url
+                });
+            }
+        }
+
+        string MapSourceId(string? sid) =>
+            !string.IsNullOrWhiteSpace(sid) && sourceIdMap.TryGetValue(sid, out var mapped) ? mapped : (sid ?? string.Empty);
+
+        foreach (var clip in incomingClips)
+        {
+            if (targetClips.Count >= maxBatchClips) break;
+
+            clip.SourceId = MapSourceId(clip.SourceId);
+            if (clip.Composite?.Segments is { Count: > 0 } segs)
+            {
+                foreach (var seg in segs)
+                {
+                    seg.Anchor.SourceId = MapSourceId(seg.Anchor.SourceId);
+                    if (seg.Overlay is not null)
+                        seg.Overlay.SourceId = MapSourceId(seg.Overlay.SourceId);
+                }
+            }
+
+            if (targetClips.Any(c => string.Equals(c.Name, clip.Name, StringComparison.OrdinalIgnoreCase)))
+                clip.Name = $"{clip.Name}_b{batchIndex}";
+
+            targetClips.Add(clip);
+        }
+
+        targetManifest.CompositeDefaults ??= incomingManifest.CompositeDefaults;
     }
 
     private static ClipperJobManifest ParseManifest(JsonElement root)
@@ -263,7 +325,10 @@ public static class ClipperJobScript
                 Caption = item.Caption,
                 Hashtags = string.Join(" ", item.Hashtags),
                 YouTubeTitle = item.YouTubeTitle,
-                YouTubeDescription = item.YouTubeDescription
+                YouTubeDescription = item.YouTubeDescription,
+                PublishDay = item.Day?.Trim() ?? string.Empty,
+                PublishSlot = item.Slot,
+                Composite = item.Composite
             });
         }
 
@@ -287,7 +352,7 @@ public static class ClipperJobScript
         return normalized.Length > 0;
     }
 
-    private static string NormalizePythonData(string source)
+    internal static string NormalizePythonData(string source)
     {
         var result = new System.Text.StringBuilder(source.Length + 16);
         for (var i = 0; i < source.Length;)
