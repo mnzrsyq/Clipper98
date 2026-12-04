@@ -70,6 +70,8 @@ public sealed class ClipCandidate
     public string Hashtags { get; init; } = string.Empty;
     public string YouTubeTitle { get; set; } = string.Empty;
     public string YouTubeDescription { get; set; } = string.Empty;
+    public string TargetMarket { get; set; } = string.Empty;
+    public string MarketLanguage { get; set; } = string.Empty;
     public string PublishDay { get; set; } = string.Empty;
     public int PublishSlot { get; set; }
     public double? HeroFrameSeconds { get; set; }
@@ -109,6 +111,7 @@ public sealed class ClipperJobManifest
     [JsonPropertyName("composite_defaults")] public CompositeDefaultsConfig? CompositeDefaults { get; set; }
     [JsonPropertyName("requested_candidate_count")] public int RequestedCandidateCount { get; set; } = 5;
     [JsonPropertyName("requested_slot_count")] public int? RequestedSlotCount { get; set; }
+    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
     [JsonPropertyName("target_duration_seconds")] public int TargetDurationSeconds { get; set; }
     [JsonPropertyName("condensed_summary")] public string CondensedSummary { get; set; } = string.Empty;
     [JsonPropertyName("youtube_title")] public string YouTubeTitle { get; set; } = string.Empty;
@@ -136,6 +139,8 @@ public sealed class ClipperJobSource
     [JsonPropertyName("video_id")] public string VideoId { get; set; } = string.Empty;
     [JsonPropertyName("title")] public string Title { get; set; } = "Video YouTube";
     [JsonPropertyName("duration_seconds")] public double? DurationSeconds { get; set; }
+    [JsonPropertyName("language")] public string Language { get; set; } = string.Empty;
+    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
 }
 
 public sealed class ClipperJobConstraints
@@ -171,6 +176,7 @@ public sealed class ClipperJobClip
     [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
     [JsonPropertyName("day")] public string Day { get; set; } = string.Empty;
     [JsonPropertyName("slot")] public int Slot { get; set; }
+    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
     [JsonPropertyName("composite")] public CompositeClipBlock? Composite { get; set; }
 }
 
@@ -182,6 +188,7 @@ public sealed class RenderJobRequest
     [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
     [JsonPropertyName("day")] public string Day { get; set; } = string.Empty;
     [JsonPropertyName("slot")] public int Slot { get; set; }
+    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
     [JsonPropertyName("clip")] public ClipperJobClip Clip { get; set; } = new();
     [JsonPropertyName("segments")] public List<CondensedSegment> Segments { get; set; } = [];
     [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
@@ -340,11 +347,15 @@ public sealed class AppSettings
     public string ThumbnailFontName { get; set; } = "Anton";
     public ThumbnailHookStyle? ThumbnailHookStyle { get; set; }
     public string YouTubeClientSecretsJson { get; set; } = string.Empty;
+    public string LastYouTubeChannelTitle { get; set; } = string.Empty;
     public List<YouTubeUploadItem> YouTubeUploadQueue { get; set; } = [];
     public DateTimeOffset? LastUploadedPublishAt { get; set; }
     public string LastUploadedVideoId { get; set; } = string.Empty;
     public List<string> CustomWeekdaySlots { get; set; } = [];
     public List<string> CustomWeekendSlots { get; set; } = [];
+    public List<string> CustomUsPublishSlots { get; set; } = [];
+    public List<string> CustomIdPublishSlots { get; set; } = [];
+    public int AdditionalSlotIntervalHours { get; set; } = 3;
     public RenderPerformanceOptions Performance { get; set; } = new();
 }
 
@@ -364,6 +375,8 @@ public sealed class YouTubeUploadItem : INotifyPropertyChanged
     public bool HasEmbeddedMetadata { get; set; }
     public string PublishDay { get; set; } = string.Empty;
     public int PublishSlot { get; set; }
+    public string TargetMarket { get; set; } = string.Empty;
+    public string MarketLanguage { get; set; } = string.Empty;
 
     [JsonIgnore]
     public string CategoryDisplay => PublishSlot > 0 && !string.IsNullOrWhiteSpace(PublishDay)
@@ -412,7 +425,7 @@ public sealed class YouTubeUploadItem : INotifyPropertyChanged
 
     [JsonIgnore]
     public string PublishAtDisplay => PublishAt is { } publishAt
-        ? $"{publishAt.ToString("ddd, MMM d · h:mm tt", CultureInfo.GetCultureInfo("en-US"))} WIB"
+        ? $"{publishAt.ToOffset(TimeSpan.FromHours(7)).ToString("ddd, MMM d · HH:mm", CultureInfo.GetCultureInfo("id-ID"))} WIB"
         : "Not scheduled";
 
     [JsonIgnore]

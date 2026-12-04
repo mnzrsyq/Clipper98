@@ -39,6 +39,16 @@ public partial class MainWindow : Window
     private bool _settingManifestMode;
     private bool _loadingQueueMetadata;
     private bool _updatingSelection;
+    private List<SchedulePreviewRow> _pendingSchedulePreview = [];
+
+    private sealed class SchedulePreviewRow(YouTubeUploadItem source, string market, DateTimeOffset publishAt)
+    {
+        public string FileName => source.FileName;
+        public string TargetMarket => market;
+        public string CategoryDisplay => source.CategoryDisplay;
+        public DateTimeOffset PublishAt { get; } = publishAt;
+        public string PublishAtDisplay => $"{TimeZoneInfo.ConvertTime(PublishAt, GetWibTimeZone()):yyyy-MM-dd HH:mm} WIB";
+    }
 
     public MainWindow()
     {
@@ -53,6 +63,7 @@ public partial class MainWindow : Window
         UploadScheduleGrid.ItemsSource = _uploadItems;
         RefreshQueueNumbers();
         PublishDatePicker.SelectedDate = GetWibNow().Date;
+        StartDatePicker.SelectedDate = GetWibNow().Date;
         if (_uploadItems.Count > 0) UploadScheduleGrid.SelectedIndex = 0;
         UpdateUploadQueueSummary();
         UpdatePublishSlotsSummary();
@@ -715,6 +726,8 @@ public partial class MainWindow : Window
                         Hashtags = clip.Hashtags,
                         YouTubeTitle = clip.YouTubeTitle,
                         YouTubeDescription = clip.YouTubeDescription,
+                        TargetMarket = clip.TargetMarket,
+                        MarketLanguage = clip.MarketLanguage,
                         PublishDay = clip.PublishDay,
                         PublishSlot = clip.PublishSlot,
                         SourceUrl = clip.SourceUrl,
@@ -841,6 +854,7 @@ public partial class MainWindow : Window
             Title = scan.Title,
             YouTubeTitle = clip.YouTubeTitle,
             YouTubeDescription = clip.YouTubeDescription,
+            TargetMarket = clip.TargetMarket,
             Day = clip.PublishDay,
             Slot = clip.PublishSlot,
             Clip = new ClipperJobClip
@@ -1380,6 +1394,8 @@ public partial class MainWindow : Window
                 HasEmbeddedMetadata = !string.IsNullOrWhiteSpace(originalTitle) || !string.IsNullOrWhiteSpace(originalDescription),
                 PublishDay = clip.PublishDay,
                 PublishSlot = clip.PublishSlot,
+                TargetMarket = clip.TargetMarket,
+                MarketLanguage = clip.MarketLanguage,
                 Title = originalTitle,
                 Description = originalDescription,
                 IsSelected = true
@@ -1395,6 +1411,8 @@ public partial class MainWindow : Window
             item.HasEmbeddedMetadata = !string.IsNullOrWhiteSpace(originalTitle) || !string.IsNullOrWhiteSpace(originalDescription);
             item.PublishDay = clip.PublishDay;
             item.PublishSlot = clip.PublishSlot;
+            item.TargetMarket = clip.TargetMarket;
+            item.MarketLanguage = clip.MarketLanguage;
             item.Title = originalTitle;
             item.Description = originalDescription;
         }
@@ -1439,6 +1457,8 @@ public partial class MainWindow : Window
                 HasEmbeddedMetadata = original.Found,
                 PublishDay = original.Day,
                 PublishSlot = original.Slot,
+            TargetMarket = original.TargetMarket,
+            MarketLanguage = original.Language,
                 IsSelected = true
             };
             lastAdded.PropertyChanged += UploadItem_PropertyChanged;
@@ -1490,7 +1510,7 @@ public partial class MainWindow : Window
 
             foreach (var clip in loaded.Clips)
             {
-                var sourceTitle = string.IsNullOrWhiteSpace(clip.SourceTitle) ? loaded.Manifest.Source.Title : clip.SourceTitle;
+                var sourceTitle = string.IsNullOrWhiteSpace(clip.SourceTitle) ? loaded.Manifest.Source?.Title ?? string.Empty : clip.SourceTitle;
                 var outputName = Path.GetFileNameWithoutExtension(ClipPipeline.BuildFileName(sourceTitle, clip));
                 if (!fileByName.TryGetValue(outputName, out var videoPath))
                 {
@@ -1522,6 +1542,8 @@ public partial class MainWindow : Window
                 item.HasEmbeddedMetadata = !string.IsNullOrWhiteSpace(item.OriginalTitle) || !string.IsNullOrWhiteSpace(item.OriginalDescription);
                 item.PublishDay = clip.PublishDay;
                 item.PublishSlot = clip.PublishSlot;
+                item.TargetMarket = !string.IsNullOrWhiteSpace(clip.TargetMarket) ? clip.TargetMarket : loaded.Manifest.TargetMarket;
+                item.MarketLanguage = loaded.Manifest.Source?.Language ?? string.Empty;
                 item.IsSelected = true;
                 matched++;
             }
@@ -1736,14 +1758,21 @@ public partial class MainWindow : Window
                 _settings.YouTubeClientSecretsJson,
                 selectedBrowser?.ExecutablePath,
                 _youtubeCts.Token);
+            _settings.LastYouTubeChannelTitle = await _youtubeUploader.GetActiveChannelTitleAsync(_youtubeService, _youtubeCts.Token);
+            SettingsStore.Save(_settings);
             SetStatus("STATUS: YouTube account connected on this PC.");
             WriteLog("YouTube OAuth authorization completed.");
         }
         catch (Exception ex)
         {
+            _youtubeService?.Dispose();
+            _youtubeService = null;
             SetStatus("STATUS: YouTube could not connect. Check the OAuth setup and try again.", true);
             WriteLog("YouTube connection failed: " + ex.Message);
-            WpfMessageBox.Show(this, ex.Message, "YouTube connection", MessageBoxButton.OK, MessageBoxImage.Warning);
+            var detail = ex.Message.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase)
+                ? "Google menolak scope OAuth untuk membaca profil channel. Hubungkan ulang dan setujui izin YouTube read-only serta upload. Token lama sudah dihapus saat proses koneksi; coba CONNECT YOUTUBE sekali lagi."
+                : ex.Message;
+            WpfMessageBox.Show(this, detail, "YouTube connection", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -1765,8 +1794,35 @@ public partial class MainWindow : Window
 
     private async void UploadSelectedVideos_Click(object sender, RoutedEventArgs e)
     {
+        if (_pendingSchedulePreview.Count > 0)
+        {
+            foreach (var row in _pendingSchedulePreview)
+            {
+                var item = _uploadItems.FirstOrDefault(candidate => string.Equals(candidate.FileName, row.FileName, StringComparison.OrdinalIgnoreCase));
+                if (item is null || !item.IsSelected || !string.IsNullOrWhiteSpace(item.YouTubeVideoId)) continue;
+                if (!TryGetPublishDayOfWeek(item.PublishDay, out _) || item.PublishSlot <= 0)
+                {
+                    var marketSequence = _pendingSchedulePreview.TakeWhile(other => !ReferenceEquals(other, row))
+                        .Count(other => other.TargetMarket == row.TargetMarket);
+                    var slots = GetMarketPublishSlots(row.TargetMarket);
+                    item.PublishDay = StartDatePicker.SelectedDate!.Value.Date.AddDays(marketSequence / slots.Count)
+                        .ToString("dddd", CultureInfo.GetCultureInfo("id-ID"));
+                    item.PublishSlot = marketSequence % slots.Count + 1;
+                }
+                item.TargetMarket = row.TargetMarket;
+                item.PublishAt = row.PublishAt;
+            }
+            PersistUploadQueue();
+            UploadScheduleGrid.Items.Refresh();
+            UpdateUploadQueueSummary();
+        }
         CommitUploadQueueMetadata();
         var selected = _uploadItems.Where(item => item.IsSelected).ToList();
+        if (selected.Any(item => item.PublishAt is null))
+        {
+            SetStatus("STATUS: Klik AUTO-SCHEDULE dan tinjau tabel jadwal sebelum upload.", true);
+            return;
+        }
         if (_youtubeService is null)
         {
             SetStatus("STATUS: Connect a YouTube channel before uploading.", true);
@@ -1808,6 +1864,8 @@ public partial class MainWindow : Window
             $"Upload {selected.Count} selected video{(selected.Count == 1 ? "" : "s")} now? YouTube will keep each video Private and publish it at its scheduled WIB time.",
             "Upload scheduled videos", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (choice != MessageBoxResult.Yes) return;
+
+        _pendingSchedulePreview.Clear();
 
         _youtubeCts = new CancellationTokenSource();
         UpdateQueueActionButtons();
@@ -1947,7 +2005,7 @@ public partial class MainWindow : Window
         UpdateUploadQueueSummary();
     }
 
-    private void AutoScheduleButton_Click(object sender, RoutedEventArgs e)
+    private async void AutoScheduleButton_Click(object sender, RoutedEventArgs e)
     {
         CommitUploadQueueMetadata();
 
@@ -1972,104 +2030,59 @@ public partial class MainWindow : Window
             SetStatus("STATUS: Selected videos already have publish times, are on YouTube, or have missing files.", true);
             return;
         }
-
-        var incompatibleCategory = waiting.FirstOrDefault(item => item.PublishSlot > 0
-            && (!TryGetPublishDayOfWeek(item.PublishDay, out var day)
-                || item.PublishSlot > (day is DayOfWeek.Saturday or DayOfWeek.Sunday
-                    ? GetWeekendPublishSlots().Count
-                    : GetWeekdayPublishSlots().Count)));
-        if (incompatibleCategory is not null)
-        {
-            var configured = TryGetPublishDayOfWeek(incompatibleCategory.PublishDay, out var categoryDay)
-                && categoryDay is DayOfWeek.Saturday or DayOfWeek.Sunday
-                    ? GetWeekendPublishSlots().Count
-                    : GetWeekdayPublishSlots().Count;
-            var category = incompatibleCategory.CategoryDisplay;
-            WpfMessageBox.Show(this,
-                $"The category {category} needs slot {incompatibleCategory.PublishSlot}, but only {configured} publishing time(s) are configured for that day type. Add the missing time(s) manually in CUSTOMIZE SLOTS, then run Auto-Schedule again. No schedule was assigned.",
-                "Publishing slot missing", MessageBoxButton.OK, MessageBoxImage.Warning);
-            SetStatus($"STATUS: {category} needs more configured publishing slots.", true);
-            return;
-        }
-
-        var firstWaiting = waiting[0];
-        var firstWaitingIndex = _uploadItems.IndexOf(firstWaiting);
-
-        // Cari item sebelumnya di antrean yang sudah memiliki PublishAt
-        YouTubeUploadItem? priorBenchmark = null;
-        for (var i = firstWaitingIndex - 1; i >= 0; i--)
-        {
-            if (_uploadItems[i].PublishAt.HasValue)
-            {
-                priorBenchmark = _uploadItems[i];
-                break;
-            }
-        }
-
-        // Cari video yang pernah berhasil terupload ke YouTube
-        var lastUploadedItem = _uploadItems
-            .Where(item => !string.IsNullOrWhiteSpace(item.YouTubeVideoId) && item.PublishAt.HasValue)
-            .OrderByDescending(item => item.PublishAt!.Value)
-            .FirstOrDefault();
-
-        DateTimeOffset cursor;
-        var hasScheduleAnchor = false;
-
-        if (priorBenchmark is not null && priorBenchmark.PublishAt.HasValue)
-        {
-            cursor = priorBenchmark.PublishAt.Value;
-            hasScheduleAnchor = true;
-        }
-        else if (lastUploadedItem is not null && lastUploadedItem.PublishAt.HasValue)
-        {
-            cursor = lastUploadedItem.PublishAt.Value;
-            hasScheduleAnchor = true;
-        }
-        else if (_settings.LastUploadedPublishAt.HasValue)
-        {
-            cursor = _settings.LastUploadedPublishAt.Value;
-            hasScheduleAnchor = true;
-        }
-        else if (waiting.Any(item => item.PublishSlot <= 0 || string.IsNullOrWhiteSpace(item.PublishDay)))
-        {
-            WpfMessageBox.Show(this,
-                "Video urutan pertama belum memiliki waktu publikasi (Publication Time) dan belum ada riwayat video yang pernah di-upload ke YouTube.\n\n" +
-                "Silakan atur waktu publikasi minimal untuk 1 video terlebih dahulu sebagai patokan hari dan slot untuk video selanjutnya.",
-                "Auto-Schedule", MessageBoxButton.OK, MessageBoxImage.Information);
-            SetStatus("STATUS: Atur waktu publikasi minimal 1 video terlebih dahulu sebagai patokan.", true);
-            return;
-        }
-        else
-        {
-            cursor = GetWibNow().AddMinutes(-1);
-        }
-
-        var occupied = _uploadItems.Where(item => item.PublishAt.HasValue)
-            .Select(item => item.PublishAt!.Value).ToHashSet();
-
         try
         {
+            var start = StartDatePicker.SelectedDate?.Date
+                ?? throw new InvalidOperationException("Pilih Start Date untuk menghitung jadwal.");
+            AutoScheduleButton.IsEnabled = false;
+            SetStatus($"STATUS: Membaca metadata dan menghitung jadwal untuk {waiting.Count} video...");
+            var metadataByPath = new Dictionary<string, VideoMetadata>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in waiting)
             {
-                var slot = !hasScheduleAnchor && item.PublishSlot > 0 && !string.IsNullOrWhiteSpace(item.PublishDay)
-                    ? FindNextCategoryScheduleSlot(item.PublishDay, item.PublishSlot, occupied)
-                    : FindNextScheduleSlot(cursor, occupied);
-                item.PublishAt = slot;
-                occupied.Add(slot);
-                cursor = slot;
+                try
+                {
+                    var metadata = await VideoMetadataCodec.ReadAsync(item.FilePath);
+                    metadataByPath[item.FilePath] = metadata;
+                    if (string.IsNullOrWhiteSpace(item.TargetMarket)) item.TargetMarket = NormalizeMarket(metadata.TargetMarket);
+                    if (string.IsNullOrWhiteSpace(item.MarketLanguage)) item.MarketLanguage = metadata.Language;
+                    if (string.IsNullOrWhiteSpace(item.PublishDay)) item.PublishDay = metadata.Day;
+                    if (item.PublishSlot <= 0) item.PublishSlot = metadata.Slot;
+                }
+                catch { metadataByPath[item.FilePath] = new VideoMetadata(string.Empty, string.Empty, false); }
             }
+            var preview = await BuildSchedulePreviewAsync(waiting, start, metadataByPath);
+            _pendingSchedulePreview = preview;
+            SchedulePreviewGrid.ItemsSource = preview;
+            SchedulePreviewPanel.Visibility = Visibility.Visible;
+            foreach (var row in preview)
+            {
+                var item = waiting.First(candidate => string.Equals(candidate.FileName, row.FileName, StringComparison.OrdinalIgnoreCase));
+                item.TargetMarket = row.TargetMarket;
+                if (!TryGetPublishDayOfWeek(item.PublishDay, out _) || item.PublishSlot <= 0)
+                {
+                    var sequence = preview.TakeWhile(other => !ReferenceEquals(other, row)).Count(other => other.TargetMarket == row.TargetMarket);
+                    var slots = GetMarketPublishSlots(row.TargetMarket);
+                    item.PublishDay = start.AddDays(sequence / slots.Count).ToString("dddd", CultureInfo.GetCultureInfo("id-ID"));
+                    item.PublishSlot = sequence % slots.Count + 1;
+                }
+                item.PublishAt = row.PublishAt;
+            }
+            _pendingSchedulePreview.Clear();
+            PersistUploadQueue();
+            UploadScheduleGrid.Items.Refresh();
+            UpdateUploadQueueSummary();
+            SetStatus($"STATUS: Jadwal WIB terpasang untuk {preview.Count} video. Tinjau tabel sebelum upload.");
+            WriteLog($"Auto-Schedule assigned {preview.Count} WIB times from Start Date.");
         }
         catch (InvalidOperationException ex)
         {
             SetStatus("STATUS: " + ex.Message, true);
-            return;
         }
-
-        PersistUploadQueue();
-        UploadScheduleGrid.Items.Refresh();
-        UpdateUploadQueueSummary();
-        SetStatus($"STATUS: Assigned WIB publish times to {waiting.Count} video{(waiting.Count == 1 ? "" : "s")}.");
-        WriteLog($"Auto-Schedule assigned {waiting.Count} WIB slot{(waiting.Count == 1 ? "" : "s")} in the local Clipper98 queue.");
+        finally
+        {
+            AutoScheduleButton.IsEnabled = true;
+            UpdateQueueActionButtons();
+        }
     }
 
     private void SetPublishTime_Click(object sender, RoutedEventArgs e)
@@ -2268,7 +2281,7 @@ public partial class MainWindow : Window
             && item.PublishAt is { } publishAt
             && publishAt > DateTimeOffset.UtcNow
             && string.IsNullOrWhiteSpace(item.YouTubeVideoId));
-        UploadDisabledButton.IsEnabled = _youtubeService is not null && ready && !busy;
+        UploadDisabledButton.IsEnabled = _youtubeService is not null && (ready || _pendingSchedulePreview.Count > 0) && !busy;
         UploadDisabledButton.ToolTip = _youtubeService is null
             ? "Connect a YouTube channel to enable scheduled uploads."
             : ready
@@ -2308,7 +2321,7 @@ public partial class MainWindow : Window
     }
 
     private DateTimeOffset FindNextScheduleSlot(DateTimeOffset after, HashSet<DateTimeOffset> occupied) =>
-        FindNextScheduleSlot(after, occupied, GetWeekdayPublishSlots(), GetWeekendPublishSlots());
+        FindNextScheduleSlot(after, occupied, GetMarketPublishSlots("ID"), GetMarketPublishSlots("ID"));
 
     private static DateTimeOffset FindNextScheduleSlot(
         DateTimeOffset after,
@@ -2341,9 +2354,7 @@ public partial class MainWindow : Window
     {
         if (!TryGetPublishDayOfWeek(dayName, out var targetDay))
             throw new InvalidOperationException($"Hari publikasi '{dayName}' tidak valid.");
-        var times = targetDay is DayOfWeek.Saturday or DayOfWeek.Sunday
-            ? GetWeekendPublishSlots()
-            : GetWeekdayPublishSlots();
+        var times = GetMarketPublishSlots("ID");
         if (slotNumber < 1 || slotNumber > times.Count)
             throw new InvalidOperationException($"Slot {slotNumber} is not configured for {dayName}.");
 
@@ -2386,46 +2397,142 @@ public partial class MainWindow : Window
         foreach (var dayName in days)
         {
             if (!TryGetPublishDayOfWeek(dayName, out var day)) continue;
-            var configured = day is DayOfWeek.Saturday or DayOfWeek.Sunday
-                ? GetWeekendPublishSlots().Count
-                : GetWeekdayPublishSlots().Count;
+            var configured = GetMarketPublishSlots(NormalizeMarket(manifest.TargetMarket) is "US" ? "US" : "ID").Count;
             if (requested > configured)
                 return $"This manifest requests {requested} daily slot(s), but Clipper98 currently has {configured} time(s) configured for {dayName}. Add the missing time(s) manually under CUSTOMIZE SLOTS. Rendering will still work; Auto-Schedule will wait until the needed slots are configured.";
         }
         return null;
     }
 
-    private static readonly TimeOnly[] DefaultWeekdayPublishSlots =
-    [
-        new(6, 30), new(9, 30), new(11, 45), new(13, 30),
-        new(16, 0), new(18, 0), new(19, 30), new(21, 15)
-    ];
+    private static readonly TimeOnly[] DefaultUsPublishSlots = [new(7, 30), new(20, 0), new(2, 0)];
+    private static readonly TimeOnly[] DefaultIdPublishSlots = [new(11, 30), new(16, 30), new(19, 0)];
 
-    private static readonly TimeOnly[] DefaultWeekendPublishSlots =
-    [
-        new(8, 0), new(10, 0), new(12, 0), new(14, 0),
-        new(16, 0), new(18, 15), new(20, 0), new(22, 0)
-    ];
-
-    private IReadOnlyList<TimeOnly> GetWeekdayPublishSlots()
+    private List<SchedulePreviewRow> BuildSchedulePreview(IReadOnlyList<YouTubeUploadItem> items, DateTime startDate)
     {
-        if (_settings.CustomWeekdaySlots is { Count: > 0 } custom)
+        var scheduled = new List<SchedulePreviewRow>();
+        var categoryOccurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var marketSequence = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
         {
-            var parsed = ParseSlotList(custom);
-            if (parsed.Count > 0) return parsed;
+            if (!TryResolveMarket(item, out var market))
+                throw new InvalidOperationException($"Market video '{item.FileName}' tidak ditemukan.");
+
+            var day = item.PublishDay;
+            var slot = item.PublishSlot;
+            if (string.IsNullOrWhiteSpace(day) || slot <= 0)
+            {
+                var marketSlots = GetMarketPublishSlots(market);
+                marketSequence.TryGetValue(market, out var sequence);
+                marketSequence[market] = sequence + 1;
+                var linearIndex = sequence;
+                day = startDate.AddDays(linearIndex / marketSlots.Count).ToString("dddd", CultureInfo.GetCultureInfo("id-ID"));
+                slot = linearIndex % marketSlots.Count + 1;
+            }
+            if (!TryGetPublishDayOfWeek(day, out var targetDay))
+                throw new InvalidOperationException($"Hari '{day}' untuk {item.FileName} tidak valid.");
+
+            var key = $"{market}|{targetDay}|{slot}";
+            categoryOccurrences.TryGetValue(key, out var occurrence);
+            categoryOccurrences[key] = occurrence + 1;
+            var targetDate = startDate.Date.AddDays(((int)targetDay - (int)startDate.DayOfWeek + 7) % 7 + occurrence * 7);
+            var slotTime = GetMarketSlotTime(market, slot);
+            if (slot > GetMarketPublishSlots(market).Count)
+            {
+                var dayOffset = (int)Math.Floor(slotTime.ToTimeSpan().TotalHours / 24);
+                targetDate = targetDate.AddDays(dayOffset);
+                slotTime = slotTime.AddHours(-24 * dayOffset);
+            }
+            var wallClock = DateTime.SpecifyKind(targetDate.Add(slotTime.ToTimeSpan()), DateTimeKind.Unspecified);
+            var publishAt = new DateTimeOffset(wallClock, TimeSpan.FromHours(7));
+            if (publishAt <= GetWibNow())
+                throw new InvalidOperationException($"Jadwal {item.FileName} ({targetDate:yyyy-MM-dd} {slotTime:HH\\:mm} WIB) sudah lewat. Geser Start Date ke hari berikutnya.");
+
+            scheduled.Add(new SchedulePreviewRow(item, market, publishAt));
         }
-        return DefaultWeekdayPublishSlots;
+        return scheduled;
     }
 
-    private IReadOnlyList<TimeOnly> GetWeekendPublishSlots()
+    private Task<List<SchedulePreviewRow>> BuildSchedulePreviewAsync(IReadOnlyList<YouTubeUploadItem> items, DateTime startDate, IReadOnlyDictionary<string, VideoMetadata> metadataByPath)
     {
-        if (_settings.CustomWeekendSlots is { Count: > 0 } custom)
+        var resolved = new List<YouTubeUploadItem>(items.Count);
+        foreach (var item in items)
         {
-            var parsed = ParseSlotList(custom);
-            if (parsed.Count > 0) return parsed;
+            var metadata = metadataByPath.GetValueOrDefault(item.FilePath);
+            var market = NormalizeMarket(item.TargetMarket);
+            if (market.Length == 0 && metadata is not null) market = NormalizeMarket(metadata.TargetMarket);
+            if (market.Length == 0) market = NormalizeMarket(MarketFromLanguage(item.MarketLanguage));
+            if (market.Length == 0 && metadata is not null) market = NormalizeMarket(MarketFromLanguage(metadata.Language));
+            if (market.Length == 0) market = NormalizeMarket(MarketFromChannelProfile(_settings.LastYouTubeChannelTitle));
+            if (market.Length == 0)
+                throw new InvalidOperationException($"Market video '{item.FileName}' belum terdeteksi. Isi target_market: US atau ID di manifest.");
+            var day = item.PublishDay;
+            var slot = item.PublishSlot;
+            if (string.IsNullOrWhiteSpace(day) && metadata is not null) day = metadata.Day;
+            if (slot <= 0 && metadata is not null) slot = metadata.Slot;
+            resolved.Add(new YouTubeUploadItem
+            {
+                FilePath = item.FilePath,
+                ClipName = item.ClipName,
+                PublishDay = day,
+                PublishSlot = slot,
+                TargetMarket = market,
+                MarketLanguage = item.MarketLanguage
+            });
         }
-        return DefaultWeekendPublishSlots;
+        return Task.Run(() => BuildSchedulePreview(resolved, startDate));
     }
+
+    private bool TryResolveMarket(YouTubeUploadItem item, out string market)
+    {
+        market = NormalizeMarket(item.TargetMarket);
+        if (market.Length > 0) return true;
+        market = NormalizeMarket(MarketFromLanguage(item.MarketLanguage));
+        if (market.Length > 0) { item.TargetMarket = market; return true; }
+        var activeProfile = NormalizeMarket(MarketFromChannelProfile(_settings.LastYouTubeChannelTitle));
+        if (activeProfile.Length > 0) { item.TargetMarket = activeProfile; market = activeProfile; return true; }
+        return false;
+    }
+
+    private static string NormalizeMarket(string? value)
+    {
+        if (string.Equals(value?.Trim(), "US", StringComparison.OrdinalIgnoreCase)) return "US";
+        if (string.Equals(value?.Trim(), "ID", StringComparison.OrdinalIgnoreCase)) return "ID";
+        return string.Empty;
+    }
+
+    private static string MarketFromLanguage(string? language)
+    {
+        var code = (language ?? string.Empty).Trim().ToLowerInvariant().Replace('_', '-');
+        if (code is "id" or "id-id" or "in") return "ID";
+        if (code.StartsWith("en-us", StringComparison.Ordinal) || code == "en") return "US";
+        return string.Empty;
+    }
+
+    private static string MarketFromChannelProfile(string? profile)
+    {
+        var value = (profile ?? string.Empty).ToLowerInvariant();
+        if (value.Contains("youtube.com/@") && (value.Contains("-us") || value.Contains("usa"))) return "US";
+        if (value.Contains("youtube.com/@") && (value.Contains("-id") || value.Contains("indo"))) return "ID";
+        return string.Empty;
+    }
+
+    private IReadOnlyList<TimeOnly> GetMarketPublishSlots(string market)
+    {
+        var custom = market == "US" ? _settings.CustomUsPublishSlots : _settings.CustomIdPublishSlots;
+        var parsed = ParseSlotList(custom);
+        return parsed.Count > 0 ? parsed : market == "US" ? DefaultUsPublishSlots : DefaultIdPublishSlots;
+    }
+
+    private TimeOnly GetMarketSlotTime(string market, int slot)
+    {
+        var slots = GetMarketPublishSlots(market);
+        if (slot <= slots.Count) return slots[slot - 1];
+        var interval = Math.Clamp(_settings.AdditionalSlotIntervalHours, 1, 24);
+        var baseTime = slots.Count > 0 ? slots[^1] : TimeOnly.MinValue;
+        return baseTime.AddHours((slot - slots.Count) * interval);
+    }
+
+    private void StartDatePicker_SelectedDateChanged(object sender, SelectionChangedEventArgs e) { }
 
     private static List<TimeOnly> ParseSlotList(IEnumerable<string> slots)
     {
@@ -2480,16 +2587,17 @@ public partial class MainWindow : Window
 
     private void UpdatePublishSlotsSummary()
     {
-        if (WeekdaySlotsSummaryText is not null)
-            WeekdaySlotsSummaryText.Text = FormatSlotsForDisplay("Weekdays", GetWeekdayPublishSlots());
-        if (WeekendSlotsSummaryText is not null)
-            WeekendSlotsSummaryText.Text = FormatSlotsForDisplay("Weekends", GetWeekendPublishSlots());
+        if (UsSlotsSummaryText is not null)
+            UsSlotsSummaryText.Text = FormatSlotsForDisplay("US", GetMarketPublishSlots("US"));
+        if (IdSlotsSummaryText is not null)
+            IdSlotsSummaryText.Text = FormatSlotsForDisplay("ID", GetMarketPublishSlots("ID"));
     }
 
     private void CustomizeSlots_Click(object sender, RoutedEventArgs e)
     {
-        WeekdaySlotsBox.Text = string.Join(", ", GetWeekdayPublishSlots().Select(t => t.ToString("HH:mm")));
-        WeekendSlotsBox.Text = string.Join(", ", GetWeekendPublishSlots().Select(t => t.ToString("HH:mm")));
+        UsSlotsBox.Text = string.Join(", ", GetMarketPublishSlots("US").Select(t => t.ToString("HH:mm")));
+        IdSlotsBox.Text = string.Join(", ", GetMarketPublishSlots("ID").Select(t => t.ToString("HH:mm")));
+        AdditionalSlotIntervalBox.Text = Math.Clamp(_settings.AdditionalSlotIntervalHours, 1, 24).ToString(CultureInfo.InvariantCulture);
         CustomSlotsPanel.Visibility = Visibility.Visible;
     }
 
@@ -2500,38 +2608,47 @@ public partial class MainWindow : Window
 
     private void SaveSlots_Click(object sender, RoutedEventArgs e)
     {
-        var weekdayParsed = ParseSlotInputString(WeekdaySlotsBox.Text, out var weekdayError);
-        if (weekdayError is not null)
+        var usSlots = ParseSlotInputString(UsSlotsBox.Text, out var usError);
+        if (usError is not null)
         {
-            SetStatus($"STATUS: Weekdays: {weekdayError}", true);
+            SetStatus($"STATUS: US: {usError}", true);
             return;
         }
 
-        var weekendParsed = ParseSlotInputString(WeekendSlotsBox.Text, out var weekendError);
-        if (weekendError is not null)
+        var idSlots = ParseSlotInputString(IdSlotsBox.Text, out var idError);
+        if (idError is not null)
         {
-            SetStatus($"STATUS: Weekends: {weekendError}", true);
+            SetStatus($"STATUS: ID: {idError}", true);
             return;
         }
+        if (usSlots.Count < 3 || idSlots.Count < 3)
+        { SetStatus("STATUS: US dan ID harus memiliki setidaknya tiga slot.", true); return; }
+        if (!int.TryParse(AdditionalSlotIntervalBox.Text, out var interval) || interval is < 1 or > 24)
+        { SetStatus("STATUS: Interval slot tambahan harus 1–24 jam.", true); return; }
 
-        _settings.CustomWeekdaySlots = weekdayParsed.Select(t => t.ToString("HH:mm")).ToList();
-        _settings.CustomWeekendSlots = weekendParsed.Select(t => t.ToString("HH:mm")).ToList();
+        _settings.CustomUsPublishSlots = usSlots.Select(t => t.ToString("HH:mm")).ToList();
+        _settings.CustomIdPublishSlots = idSlots.Select(t => t.ToString("HH:mm")).ToList();
+        _settings.AdditionalSlotIntervalHours = interval;
         SettingsStore.Save(_settings);
 
         UpdatePublishSlotsSummary();
         CustomSlotsPanel.Visibility = Visibility.Collapsed;
-        SetStatus($"STATUS: Slot publikasi berhasil disimpan ({weekdayParsed.Count} slot weekday, {weekendParsed.Count} slot weekend).");
-        WriteLog($"Custom publish slots updated: {weekdayParsed.Count} weekdays, {weekendParsed.Count} weekends.");
+        SetStatus($"STATUS: Preset US/ID dan interval {interval} jam berhasil disimpan.");
+        WriteLog($"Market publish presets updated: US {usSlots.Count}, ID {idSlots.Count}, extra interval {interval}h.");
     }
 
     private void ResetDefaultSlots_Click(object sender, RoutedEventArgs e)
     {
         _settings.CustomWeekdaySlots.Clear();
         _settings.CustomWeekendSlots.Clear();
+        _settings.CustomUsPublishSlots.Clear();
+        _settings.CustomIdPublishSlots.Clear();
+        _settings.AdditionalSlotIntervalHours = 3;
         SettingsStore.Save(_settings);
 
-        WeekdaySlotsBox.Text = string.Join(", ", DefaultWeekdayPublishSlots.Select(t => t.ToString("HH:mm")));
-        WeekendSlotsBox.Text = string.Join(", ", DefaultWeekendPublishSlots.Select(t => t.ToString("HH:mm")));
+        UsSlotsBox.Text = string.Join(", ", DefaultUsPublishSlots.Select(t => t.ToString("HH:mm")));
+        IdSlotsBox.Text = string.Join(", ", DefaultIdPublishSlots.Select(t => t.ToString("HH:mm")));
+        AdditionalSlotIntervalBox.Text = "3";
         UpdatePublishSlotsSummary();
         SetStatus("STATUS: Slot publikasi dikembalikan ke default bawaan.");
     }

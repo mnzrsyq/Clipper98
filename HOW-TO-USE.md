@@ -51,9 +51,9 @@ Pada penggunaan pertama, buka **SETUP** lalu pilih **UNDUH KOMPONEN KURANG**. Cl
 1. Siapkan OAuth client JSON bertipe **Desktop app** dari Google Cloud dengan YouTube Data API v3 aktif. Tambahkan akun channel sebagai test user jika project masih berstatus **Testing**.
 2. Klik ikon YouTube di Clipper98, pilih **CONNECT YOUTUBE**, lalu pilih file JSON. Masuk ke Google dengan akun yang mengelola channel.
 3. Hasil render baru otomatis masuk ke publication queue dengan metadata dari manifest. Untuk render lama, klik **ADD VIDEOS**, lalu **IMPORT METADATA (.PY)** untuk mengisi judul dan deskripsi dari manifest yang sesuai.
-4. Centang video yang akan diproses. Klik **AUTO-SCHEDULE** untuk mengisi slot WIB yang tersedia, atau pilih satu baris dan atur waktu publish manual.
+4. Centang video yang akan diproses, masukkan **Start Date**, lalu klik **PREVIEW SCHEDULE**. Tinjau market dan jadwal WIB pada tabel sebelum upload.
 5. Klik **UPLOAD SCHEDULED VIDEOS**. Video dikirim sebagai Private dengan waktu tayang terjadwal; audience default-nya **Not Made for Kids**.
 
 Status jadwal hanya disimpan dalam antrean lokal di PC ini. Auto-Schedule tidak membaca jadwal yang dibuat dari PC lain atau YouTube Studio.
 
-Manifest dengan field `day` dan `slot` per klip mengikuti kategori hari-slot saat Auto-Schedule. Klip kategori sama berikutnya dijadwalkan di minggu berikutnya. Tambah/kurangi jam slot secara manual lewat **CUSTOMIZE SLOTS**; jumlah slot pada manifest yang belum tersedia harus ditambahkan sebelum Auto-Schedule. Kedua field kategori opsional, sehingga manifest Clipper biasa tetap bisa dipakai untuk membuat klip tanpa mengunggah.
+Manifest memakai `target_market` (`US` atau `ID`) untuk memilih preset otomatis; nilainya dapat berada di level batch, sumber, atau klip. `day` dan `slot` opsional, dan bila tidak tersedia urutan video dihitung mulai Start Date. Kombinasi hari-slot yang berulang dijadwalkan di minggu berikutnya. Edit jam preset dan interval slot tambahan lewat **SCHEDULER SETTINGS**.

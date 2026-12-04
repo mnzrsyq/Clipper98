@@ -11,7 +11,7 @@ public sealed class ClipRenderer
         string? framePngPath, string? fontFilePath, bool preserveSourceAspectRatio,
         bool useFourByFiveContentFrame, IReadOnlyList<NarrationTrack> narrationTracks,
         TtsOptions ttsOptions, CancellationToken ct, string metadataTitle = "", string metadataDescription = "",
-        IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0,
+        IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0, string metadataMarket = "", string metadataLanguage = "",
         RenderPerformanceOptions? performance = null,
         string sequenceRatio = "9:16", string contentAreaRatio = "9:16")
     {
@@ -171,7 +171,7 @@ public sealed class ClipRenderer
         if (hasNarration || sourceHasAudio) baseArgs.AddRange(["-map", "[aout]"]);
         baseArgs.AddRange([
             "-shortest", "-metadata", $"title={metadataTitle}", "-metadata", $"description={metadataDescription}",
-            "-metadata", $"comment={VideoMetadataCodec.EncodeComment(metadataTitle, metadataDescription, metadataDay, metadataSlot)}"
+            "-metadata", $"comment={VideoMetadataCodec.EncodeComment(metadataTitle, metadataDescription, metadataDay, metadataSlot, metadataMarket, metadataLanguage)}"
         ]);
 
         var tailArgs = new List<string>

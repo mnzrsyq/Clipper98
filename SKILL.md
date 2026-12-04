@@ -43,6 +43,7 @@ Gunakan struktur berikut dan isi nilainya sesuai video:
 CLIPPER_JOB = {
     "schema_version": 1,
     "mode": "short_clips",
+    "target_market": "ID",
     "source": {
         "platform": "youtube",
         "url": "URL_YOUTUBE_ASLI",
@@ -92,6 +93,7 @@ CLIPPER_JOB = {
 
 - Pertahankan `mode` sebagai `short_clips`, `schema_version` sebagai angka `1`, `platform` sebagai `youtube`, dan `constraints.max_height` pada rentang 1–1080. Gunakan URL YouTube HTTPS yang asli.
 - `requested_candidate_count` adalah jumlah yang diminta dalam prompt dan harus 1–20. Jumlah aktual `clips_data` juga harus 1–20, tetapi tidak harus sama dengan jumlah yang diminta. Jangan menambahkan klip yang lemah hanya agar jumlahnya sama.
+- `target_market` adalah kode market untuk seluruh batch: gunakan tepat `US` untuk target Amerika/Tier 1 atau `ID` untuk Indonesia/Tier 3. Tulis field ini di level teratas manifest; field per klip dengan nama yang sama boleh menimpa nilai batch. Jika target belum jelas, minta penentuan market pada prompt dan jangan menebaknya dari bahasa subtitle.
 - Setiap item klip harus memakai field persis seperti contoh. `id` wajib unik dengan pola `clip_01` sampai `clip_20` atau `custom_01` sampai `custom_20`; `selected` wajib `true` atau `false`; `hashtags` wajib berupa array string.
 - `hero_frame_seconds` adalah detik spesifik (angka float atau integer) di dalam rentang `start_seconds` dan `end_seconds` di mana visual paling menarik, ada ekspresi heboh, aksi klimaks, atau objek utama paling jelas untuk dijadikan cover thumbnail 9:16.
 - `secondary_frame_seconds` opsional: frame kedua yang benar-benar ada di dalam rentang klip untuk layout thumbnail 1+1; gunakan `null` bila tidak diperlukan.

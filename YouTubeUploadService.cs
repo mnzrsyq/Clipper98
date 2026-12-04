@@ -15,7 +15,7 @@ public sealed record BrowserOption(string Name, string? ExecutablePath);
 
 public sealed class YouTubeUploadService
 {
-    private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload];
+    private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload, YouTubeService.Scope.YoutubeReadonly];
 
     public static List<BrowserOption> DetectInstalledBrowsers()
     {
@@ -80,6 +80,14 @@ public sealed class YouTubeUploadService
             HttpClientInitializer = credential,
             ApplicationName = "Clipper98"
         });
+    }
+
+    public async Task<string> GetActiveChannelTitleAsync(YouTubeService service, CancellationToken cancellationToken)
+    {
+        var request = service.Channels.List("snippet");
+        request.Mine = true;
+        var response = await request.ExecuteAsync(cancellationToken);
+        return response.Items?.FirstOrDefault()?.Snippet?.Title ?? string.Empty;
     }
 
     private sealed class CustomBrowserCodeReceiver : ICodeReceiver

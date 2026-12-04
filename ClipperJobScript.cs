@@ -90,6 +90,7 @@ public static class ClipperJobScript
                 YouTubeDescription = clip.YouTubeDescription,
                 Day = clip.PublishDay,
                 Slot = clip.PublishSlot,
+                TargetMarket = clip.TargetMarket,
                 Composite = clip.Composite
             }).ToList();
         }
@@ -171,6 +172,12 @@ public static class ClipperJobScript
         if (manifest.SchemaVersion != 1) throw new InvalidOperationException($"Manifest version {manifest.SchemaVersion} is not supported.");
         if (manifest.RequestedSlotCount is < 1 or > 100)
             throw new InvalidOperationException("requested_slot_count must be between 1 and 100 when provided.");
+        if (!string.IsNullOrWhiteSpace(manifest.TargetMarket)
+            && !IsSupportedMarket(manifest.TargetMarket))
+            throw new InvalidOperationException("target_market must be US or ID when provided.");
+        foreach (var source in manifest.Sources)
+            if (!string.IsNullOrWhiteSpace(source.TargetMarket) && !IsSupportedMarket(source.TargetMarket))
+                throw new InvalidOperationException("source.target_market must be US or ID when provided.");
         if (manifest.Mode is null || manifest.KeepSegments is null || manifest.ClipsData is null || manifest.Sources is null)
             throw new InvalidOperationException("The manifest mode or segment list is invalid.");
         if (manifest.Sources.Count > 0)
@@ -273,7 +280,9 @@ public static class ClipperJobScript
                     Reason = $"{orderedSegments.Count} segments retained · output about {TimeSpan.FromSeconds(keptDuration):hh\\:mm\\:ss}",
                     KeptSegments = orderedSegments,
                     YouTubeTitle = manifest.YouTubeTitle ?? string.Empty,
-                    YouTubeDescription = manifest.YouTubeDescription ?? string.Empty
+                    YouTubeDescription = manifest.YouTubeDescription ?? string.Empty,
+                    TargetMarket = NormalizeMarket(manifest.TargetMarket),
+                    MarketLanguage = manifest.Source.Language
                 }
             ];
         }
@@ -328,6 +337,9 @@ public static class ClipperJobScript
                 YouTubeDescription = item.YouTubeDescription,
                 PublishDay = item.Day?.Trim() ?? string.Empty,
                 PublishSlot = item.Slot,
+                TargetMarket = NormalizeMarket(!string.IsNullOrWhiteSpace(item.TargetMarket) ? item.TargetMarket
+                    : !string.IsNullOrWhiteSpace(manifest.TargetMarket) ? manifest.TargetMarket : source.TargetMarket),
+                MarketLanguage = !string.IsNullOrWhiteSpace(source.Language) ? source.Language : manifest.Source.Language,
                 Composite = item.Composite
             });
         }
@@ -351,6 +363,13 @@ public static class ClipperJobScript
         };
         return normalized.Length > 0;
     }
+
+    private static bool IsSupportedMarket(string? value) =>
+        string.Equals(value?.Trim(), "US", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(value?.Trim(), "ID", StringComparison.OrdinalIgnoreCase);
+
+    private static string NormalizeMarket(string? value) =>
+        IsSupportedMarket(value) ? value!.Trim().ToUpperInvariant() : string.Empty;
 
     internal static string NormalizePythonData(string source)
     {

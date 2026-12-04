@@ -18,7 +18,9 @@ public sealed class ClipPipeline
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
         bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null, RenderPerformanceOptions? performance = null,
-        string sequenceRatio = "9:16", string contentAreaRatio = "9:16")
+        string sequenceRatio = "9:16", string contentAreaRatio = "9:16",
+        string metadataTitle = "", string metadataDescription = "", string metadataDay = "", int metadataSlot = 0,
+        string metadataMarket = "", string metadataLanguage = "")
     {
         var perf = performance ?? new RenderPerformanceOptions();
         ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
@@ -218,6 +220,9 @@ public sealed class ClipPipeline
             await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
                 fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
                 useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
+                metadataTitle: metadataTitle, metadataDescription: metadataDescription,
+                metadataDay: metadataDay, metadataSlot: metadataSlot,
+                metadataMarket: metadataMarket, metadataLanguage: metadataLanguage,
                 sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
         }
         catch

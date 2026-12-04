@@ -32,6 +32,7 @@ File hanya berisi satu assignment `CLIPPER_JOB` yang nilainya object JSON. Janga
 CLIPPER_JOB = {
     "schema_version": 1,
     "mode": "condense",
+    "target_market": "ID",
     "source": {
         "platform": "youtube",
         "url": "URL_YOUTUBE_ASLI",
@@ -70,6 +71,8 @@ CLIPPER_JOB = {
     "clips_data": []
 }
 ```
+
+Isi `target_market` di level teratas dengan `US` untuk Amerika/Tier 1 atau `ID` untuk Indonesia/Tier 3. Jangan menebak market dari bahasa subtitle.
 
 ## Pemeriksaan sebelum menyerahkan
 

@@ -39,6 +39,7 @@ Gunakan struktur berikut dan isi nilainya sesuai video:
 CLIPPER_JOB = {
     "schema_version": 1,
     "mode": "short_clips",
+    "target_market": "ID",
     "source": {
         "platform": "youtube",
         "url": "URL_YOUTUBE_ASLI",
@@ -89,6 +90,7 @@ CLIPPER_JOB = {
 - Timestamp harus berada dalam durasi video dan tidak saling tumpang tindih. Jangan menambah padding pada awal atau akhir.
 - Gunakan ID unik berurutan: `clip_01`, `clip_02`, dan seterusnya.
 - day dan slot adalah metadata jadwal opsional. Jika pengguna hanya ingin membuat klip, hilangkan kedua field tersebut. Jika keduanya tersedia, gunakan nama hari Indonesia dan nomor slot 1–20; keduanya harus ada bersama-sama.
+- `target_market` adalah kode market untuk seluruh batch: gunakan tepat `US` untuk target Amerika/Tier 1 atau `ID` untuk Indonesia/Tier 3. Tulis field ini di level teratas manifest; field per klip dengan nama yang sama boleh menimpa nilai batch. Jika target belum jelas, minta penentuan market pada prompt dan jangan menebaknya dari bahasa subtitle.
 - Set `selected` ke `true` untuk setiap kandidat awal; pengguna dapat memilih ulang kandidat di Clipper.
 - `requested_candidate_count` mengikuti permintaan pengguna setelah dibatasi 1–20. Jumlah aktual `clips_data` boleh berbeda; jangan menambah kandidat lemah atau membuang kandidat valid hanya demi menyamakan kedua angka.
 - `youtube_title` adalah judul yang spesifik terhadap isi potongan, mudah dipahami, menarik tanpa menyesatkan, dan maksimal 100 karakter. Letakkan pokok/topik utama di bagian awal. Hindari kapitalisasi berlebihan, keyword stuffing, janji yang tidak dipenuhi klip, dan judul generik. Sisakan ruang bila memakai emoji atau tanda baca.

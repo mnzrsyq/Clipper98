@@ -61,6 +61,8 @@ public partial class App : System.Windows.Application
                     YouTubeDescription = !string.IsNullOrWhiteSpace(request.YouTubeDescription) ? request.YouTubeDescription : request.Clip.YouTubeDescription,
                     PublishDay = request.Day,
                     PublishSlot = request.Slot,
+                    TargetMarket = string.IsNullOrWhiteSpace(request.TargetMarket) ? request.Clip.TargetMarket : request.TargetMarket,
+                    MarketLanguage = request.Language,
                     PreserveFullFrame = request.PreserveFullFrame,
                     KeptSegments = request.Segments
                 },
@@ -81,7 +83,13 @@ public partial class App : System.Windows.Application
                 request.GoogleFlowAssetPath,
                 request.Performance,
                 request.SequenceRatio,
-                request.ContentAreaRatio);
+                request.ContentAreaRatio,
+                request.YouTubeTitle,
+                request.YouTubeDescription,
+                request.Day,
+                request.Slot,
+                string.IsNullOrWhiteSpace(request.TargetMarket) ? request.Clip.TargetMarket : request.TargetMarket,
+                request.Language);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }

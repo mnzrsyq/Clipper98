@@ -3,19 +3,19 @@ using System.Text.Json;
 
 namespace Clipper98;
 
-public sealed record VideoMetadata(string Title, string Description, bool Found, string Day = "", int Slot = 0);
+public sealed record VideoMetadata(string Title, string Description, bool Found, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "");
 
 public static class VideoMetadataCodec
 {
     private const string CommentPrefix = "clipper98_metadata_v1:";
 
-    public static string EncodeComment(string title, string description, string day = "", int slot = 0)
+    public static string EncodeComment(string title, string description, string day = "", int slot = 0, string targetMarket = "", string language = "")
     {
-        var json = JsonSerializer.Serialize(new VideoMetadataPayload(title, description, day, slot));
+        var json = JsonSerializer.Serialize(new VideoMetadataPayload(title, description, day, slot, targetMarket, language));
         return CommentPrefix + Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
     }
 
-    public static async Task WriteAsync(string videoPath, string title, string description, string workDir, CancellationToken ct, string day = "", int slot = 0)
+    public static async Task WriteAsync(string videoPath, string title, string description, string workDir, CancellationToken ct, string day = "", int slot = 0, string targetMarket = "", string language = "")
     {
         var ffmpeg = ProcessRunner.RequireTool("ffmpeg");
         var tempPath = Path.Combine(workDir, "metadata-" + Guid.NewGuid().ToString("N") + ".mp4");
@@ -23,7 +23,7 @@ public static class VideoMetadataCodec
         [
             "-y", "-i", videoPath, "-map", "0", "-c", "copy",
             "-metadata", $"title={title}", "-metadata", $"description={description}",
-            "-metadata", $"comment={EncodeComment(title, description, day, slot)}", "-movflags", "+faststart", tempPath
+            "-metadata", $"comment={EncodeComment(title, description, day, slot, targetMarket, language)}", "-movflags", "+faststart", tempPath
         ], workDir, null, ct);
         if (result.ExitCode != 0 || !File.Exists(tempPath))
         {
@@ -60,7 +60,7 @@ public static class VideoMetadataCodec
                 if (payload is not null)
                     return new VideoMetadata(payload.Title ?? title, payload.Description ?? description,
                         !string.IsNullOrWhiteSpace(payload.Title) || !string.IsNullOrWhiteSpace(payload.Description),
-                        payload.Day ?? string.Empty, payload.Slot);
+                        payload.Day ?? string.Empty, payload.Slot, payload.TargetMarket ?? string.Empty, payload.Language ?? string.Empty);
             }
             catch (Exception ex) when (ex is FormatException or JsonException) { }
         }
@@ -79,5 +79,5 @@ public static class VideoMetadataCodec
         return builder.ToString();
     }
 
-    private sealed record VideoMetadataPayload(string Title, string Description, string Day = "", int Slot = 0);
+    private sealed record VideoMetadataPayload(string Title, string Description, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "");
 }
