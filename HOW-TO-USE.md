@@ -16,7 +16,7 @@ Buat skill Gemini **clipper** dan **clipper-ringkas** satu kali. Ikuti [Panduan 
 6. Salin isi manifest yang ditampilkan Gemini, mulai dari `CLIPPER_JOB =` sampai kurung penutupnya. Jangan salin teks di luar blok kode. Buka Notepad dan tempel isinya.
 7. Di Notepad, pilih **Save as**. Beri nama file dengan akhiran `.py`, contohnya `clipper_job.py`. Pilih **All files** pada tipe file dan simpan.
 8. Kembali ke Clipper98, klik **IMPORT .PY**, lalu pilih file tadi. Jika berhasil, daftar kandidat atau bagian video akan muncul.
-9. Periksa timestamp, pilihan klip, subtitle, framing, dan narasi. Klik **CREATE CLIP** untuk mulai merender.
+9. Periksa timestamp, pilihan klip, subtitle, framing, dan narasi. Klik **RENDER** untuk membuat MP4 final.
 10. Pantau **LOG PROSES**. Klik **OPEN FOLDER** setelah proses selesai untuk melihat hasilnya.
 
 Simpan hanya isi manifest, mulai dari `CLIPPER_JOB =` sampai kurung penutup terakhir. Jangan ikut menyalin teks penjelasan Gemini. Pastikan file berakhiran `.py`, bukan `.py.txt`.
@@ -51,7 +51,7 @@ Pada penggunaan pertama, buka **SETUP** lalu pilih **UNDUH KOMPONEN KURANG**. Cl
 1. Siapkan OAuth client JSON bertipe **Desktop app** dari Google Cloud dengan YouTube Data API v3 aktif. Tambahkan akun channel sebagai test user jika project masih berstatus **Testing**.
 2. Klik ikon YouTube di Clipper98, pilih **CONNECT YOUTUBE**, lalu pilih file JSON. Masuk ke Google dengan akun yang mengelola channel.
 3. Hasil render baru otomatis masuk ke publication queue dengan metadata dari manifest. Untuk render lama, klik **ADD VIDEOS**, lalu **IMPORT METADATA (.PY)** untuk mengisi judul dan deskripsi dari manifest yang sesuai.
-4. Centang video yang akan diproses, masukkan **Start Date**, lalu klik **PREVIEW SCHEDULE**. Tinjau market dan jadwal WIB pada tabel sebelum upload.
+4. Centang video yang akan diproses, masukkan **Start Date**, lalu klik **AUTO-SCHEDULE**. Tinjau market dan jadwal WIB pada tabel preview sebelum upload.
 5. Klik **UPLOAD SCHEDULED VIDEOS**. Video dikirim sebagai Private dengan waktu tayang terjadwal; audience default-nya **Not Made for Kids**.
 
 Status jadwal hanya disimpan dalam antrean lokal di PC ini. Auto-Schedule tidak membaca jadwal yang dibuat dari PC lain atau YouTube Studio.

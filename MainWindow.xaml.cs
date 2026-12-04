@@ -1578,8 +1578,6 @@ public partial class MainWindow : Window
 
     private void UploadScheduleGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        CommitUploadQueueMetadata();
-        PersistUploadQueue();
         _selectedUploadItem = UploadScheduleGrid.SelectedItem as YouTubeUploadItem;
         var selectedCount = UploadScheduleGrid.SelectedItems.Count;
         _loadingQueueMetadata = true;
@@ -1967,20 +1965,26 @@ public partial class MainWindow : Window
 
     private void QueueMetadata_Changed(object sender, TextChangedEventArgs e)
     {
-        if (_loadingQueueMetadata || _selectedUploadItem is null) return;
+        if (_loadingQueueMetadata || _selectedUploadItem is null
+            || UploadScheduleGrid.SelectedItems.Count != 1
+            || !ReferenceEquals(UploadScheduleGrid.SelectedItem, _selectedUploadItem)) return;
         _selectedUploadItem.Title = QueueTitleBox.Text;
         _selectedUploadItem.Description = QueueDescriptionBox.Text;
     }
 
     private void QueueMetadata_LostFocus(object sender, RoutedEventArgs e)
     {
+        if (_loadingQueueMetadata || UploadScheduleGrid.SelectedItems.Count != 1
+            || _selectedUploadItem is null
+            || !ReferenceEquals(UploadScheduleGrid.SelectedItem, _selectedUploadItem)) return;
         CommitUploadQueueMetadata();
         PersistUploadQueue();
     }
 
     private void CommitUploadQueueMetadata()
     {
-        if (_selectedUploadItem is null || _loadingQueueMetadata || UploadScheduleGrid.SelectedItems.Count > 1) return;
+        if (_selectedUploadItem is null || _loadingQueueMetadata || UploadScheduleGrid.SelectedItems.Count != 1
+            || !ReferenceEquals(UploadScheduleGrid.SelectedItem, _selectedUploadItem)) return;
         _selectedUploadItem.Title = QueueTitleBox.Text.Trim();
         _selectedUploadItem.Description = QueueDescriptionBox.Text.Trim();
     }

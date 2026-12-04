@@ -13,7 +13,8 @@ namespace Clipper98;
 
 public sealed class CaptionPreviewElement : FrameworkElement
 {
-    private static readonly string[] SampleWords = ["kata", "aktif", "kata", "aktif"];
+    private static readonly string[] SampleWords = ["cobaan", "di", "cobain"];
+    private const string ActiveSampleWord = "cobain";
     private CaptionStyle _style = new();
     private WpfFontFamily _fontFamily = new("Segoe UI");
 
@@ -34,7 +35,7 @@ public sealed class CaptionPreviewElement : FrameworkElement
             .Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var groups = CaptionLayout.Group(sampleWords, word => word, maxChars, _style.MaxLines);
         var lines = _style.WordByWord
-            ? new List<List<string>> { new() { "AKTIF" } }
+            ? new List<List<string>> { new() { CaptionTextCase.Transform(ActiveSampleWord, _style.TextCase) } }
             : groups.FirstOrDefault() ?? new List<List<string>> { new() { "INI" } };
         var weight = _style.FontBold ? FontWeights.Bold : FontWeights.Normal;
         var slant = _style.FontItalic ? FontStyles.Italic : FontStyles.Normal;
@@ -66,7 +67,7 @@ public sealed class CaptionPreviewElement : FrameworkElement
             for (var wordIndex = 0; wordIndex < words.Count; wordIndex++)
             {
                 var word = words[wordIndex];
-                var isActive = word.Equals(CaptionTextCase.Transform("aktif", _style.TextCase), StringComparison.OrdinalIgnoreCase)
+                var isActive = word.Equals(CaptionTextCase.Transform(ActiveSampleWord, _style.TextCase), StringComparison.OrdinalIgnoreCase)
                     && _style.HighlightEnabled;
                 if (isActive && _style.HighlightMode == "box")
                 {
