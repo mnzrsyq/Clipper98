@@ -275,7 +275,7 @@ Untuk detail lisensi dependensi, lihat [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTI
 
 ## Build dari source
 
-Build dan installer ditujukan untuk Windows x64. Prasyarat: Git, .NET 8 SDK, koneksi untuk restore NuGet, dan Inno Setup jika ingin membuat installer.
+Build dan installer ditujukan untuk Windows x64. Prasyarat: Git, .NET 10 SDK, koneksi untuk restore NuGet, dan Inno Setup jika ingin membuat installer.
 
 ```powershell
 git clone https://github.com/mnzrsyq/Clipper98.git

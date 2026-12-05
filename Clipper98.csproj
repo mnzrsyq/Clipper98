@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>assets\clipper98.ico</ApplicationIcon>
@@ -20,8 +20,8 @@
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20261107" ExcludeAssets="analyzers" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20261107" />
     <Content Include="SKILL.md" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include=".gemini\skills\clipper\SKILL.md" Link=".gemini\skills\clipper\SKILL.md" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include=".gemini\skills\clipper-ringkas\SKILL.md" Link=".gemini\skills\clipper-ringkas\SKILL.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include=".gemini\skills\clipper\SKILL.md" Link=".gemini\skills\clipper\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper\SKILL.md')" />
+    <Content Include=".gemini\skills\clipper-ringkas\SKILL.md" Link=".gemini\skills\clipper-ringkas\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper-ringkas\SKILL.md')" />
     <Content Include="README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="HOW-TO-USE.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="tools\fonts\**\*" Link="tools\fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

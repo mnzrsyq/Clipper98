@@ -8,7 +8,7 @@ $versionNumber = $Version.TrimStart('v')
 $publishDir = Join-Path $repoRoot 'artifacts\publish'
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw 'dotnet SDK tidak ditemukan. Build lokal perlu .NET 8 SDK; pengguna installer tidak perlu memasang .NET.'
+    throw 'dotnet SDK tidak ditemukan. Build lokal perlu .NET 10 SDK; pengguna installer tidak perlu memasang .NET.'
 }
 
 if (Test-Path -LiteralPath $publishDir) {
