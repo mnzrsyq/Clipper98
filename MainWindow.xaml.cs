@@ -1334,19 +1334,23 @@ public partial class MainWindow : Window
 
             var mergedPath = runWhisperAfterConcat ? Path.Combine(workDir, "merged_raw.mp4") : mainClipPath;
             progress.Report(JobProgress.Stage($"[{compositeJob.ClipId}] Menggabungkan Intro Composite + Klip Utama..."));
+            var mainProbe = await MediaProbe.ProbeAsync(mainCopyPath, ct);
+            var targetFps = mainProbe.FrameRate is > 0 ? mainProbe.FrameRate.Value : 30.0;
+            var fpsStr = targetFps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
             var concatRes = await ProcessRunner.RunAsync(ffmpeg,
             [
                 "-y",
                 "-i", introPath,
                 "-i", mainCopyPath,
                 "-filter_complex",
-                "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v0];" +
-                "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v1];" +
+                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p[v0];" +
+                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p[v1];" +
                 "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];" +
                 "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1];" +
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]",
                 "-map", "[vout]", "-map", "[aout]",
-                "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k",
                 mergedPath
             ], workDir, null, ct);
@@ -1364,7 +1368,7 @@ public partial class MainWindow : Window
                 CaptionWriter.WriteAss(assPath, cues, style);
                 var escapedAss = assPath.Replace("\\", "/").Replace(":", "\\:");
                 var burnRes = await ProcessRunner.RunAsync(ffmpeg,
-                    ["-y", "-i", mergedPath, "-vf", $"ass='{escapedAss}'", "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-c:a", "copy", mainClipPath],
+                    ["-y", "-i", mergedPath, "-vf", $"ass='{escapedAss}'", "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-maxrate", "8M", "-bufsize", "16M", "-c:a", "copy", mainClipPath],
                     workDir, null, ct);
                 if (burnRes.ExitCode != 0)
                     throw new InvalidOperationException("Gagal burn subtitle Tab 1 ke video gabungan: " + burnRes.Tail(8));
