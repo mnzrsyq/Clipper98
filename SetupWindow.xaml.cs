@@ -100,7 +100,7 @@ public partial class SetupWindow : Window
         if (!_themeReady) return;
         if (RenderPerformanceBox.SelectedItem is System.Windows.Controls.ComboBoxItem item && item.Tag is string tag)
         {
-            _settings.RenderPerformance = tag;
+            _settings.RenderPerformance.EncoderMode = tag;
             SettingsStore.Save(_settings);
         }
     }

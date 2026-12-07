@@ -22,6 +22,13 @@ public sealed class ClipRenderCache
     public string GetVideoPath(string url, double start, double end) =>
         Path.Combine(_root, "video", CreateKey(url, start, end, "1080p-avc-v1") + ".mp4");
 
+    public string GetJoinedSegmentsPath(string url, IReadOnlyList<KeptSegment> segments)
+    {
+        var signature = string.Join(';', segments.Select(segment =>
+            $"{Math.Round(segment.StartSeconds * 1000)}-{Math.Round(segment.EndSeconds * 1000)}"));
+        return Path.Combine(_root, "video", CreateKey(url, 0, 0, "joined-v1|" + signature) + ".mp4");
+    }
+
     public string GetJoinedSegmentsPath(string url, IReadOnlyList<CondensedSegment> segments)
     {
         var signature = string.Join(';', segments.Select(segment =>
@@ -101,6 +108,15 @@ public sealed class ClipRenderCache
         string url, double start, double end, string source, string language, string whisperModel) =>
         Path.Combine(_root, "transcript", CreateKey(
             url, start, end, $"{source}|{language}|{whisperModel}") + ".json");
+
+    public string GetTranscriptPathForSegments(
+        string url, IReadOnlyList<KeptSegment> segments, string source, string language, string whisperModel)
+    {
+        var signature = string.Join(';', segments.Select(segment =>
+            $"{Math.Round(segment.StartSeconds * 1000)}-{Math.Round(segment.EndSeconds * 1000)}"));
+        return Path.Combine(_root, "transcript", CreateKey(url, 0, 0,
+            $"{source}|{language}|{whisperModel}|segments:{signature}") + ".json");
+    }
 
     public string GetTranscriptPathForSegments(
         string url, IReadOnlyList<CondensedSegment> segments, string source, string language, string whisperModel)

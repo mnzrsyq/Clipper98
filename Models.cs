@@ -81,6 +81,8 @@ public sealed class ClipCandidate : INotifyPropertyChanged
     public double? SourceDurationSeconds { get; set; }
     public List<KeptSegment> KeptSegments { get; set; } = [];
     public ClipCompositeConfig? Composite { get; set; }
+    public string FlowPrompt { get; set; } = string.Empty;
+    public bool FlowUseHeroFrame { get; set; }
 
     public string TimeRange => $"{FormatTime(Start)} - {FormatTime(End)}";
 
@@ -143,6 +145,9 @@ public sealed class ClipCompositeConfig
 
 public sealed class CompositeJobManifest
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = 1;
+
     [JsonPropertyName("canvas")]
     public CompositeCanvasConfig Canvas { get; set; } = new();
 
@@ -354,6 +359,12 @@ public sealed class ClipperJobClip
     [JsonPropertyName("source_duration_seconds")]
     public double? SourceDurationSeconds { get; set; }
 
+    [JsonPropertyName("flow_prompt")]
+    public string FlowPrompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("flow_use_hero_frame")]
+    public bool FlowUseHeroFrame { get; set; }
+
     [JsonPropertyName("start_seconds")]
     public double StartSeconds { get; set; }
 
@@ -428,6 +439,8 @@ public sealed class ClipperJobClip
 // STYLING, TTS & RENDER REQUEST MODELS
 // ==========================================
 
+public sealed record NarrationTrack(string FilePath, double StartSeconds);
+
 public sealed class CaptionStyle
 {
     public string FontName { get; set; } = "Segoe UI";
@@ -497,6 +510,8 @@ public sealed class RenderPerformanceOptions
     public string CpuPreset { get; set; } = "veryfast";
     public int MaxParallelClips { get; set; } = 1;
     public int MaxThreads { get; set; }
+    [JsonIgnore] public int ParallelClips { get => MaxParallelClips; set => MaxParallelClips = value; }
+    [JsonIgnore] public int ThreadsPerRender { get => MaxThreads; set => MaxThreads = value; }
     public string ProcessPriority { get; set; } = "BelowNormal";
 
     public int ResolveThreads()
@@ -553,6 +568,7 @@ public sealed class RenderJobRequest
     public string Language { get; set; } = "id";
     public string SubtitleSource { get; set; } = "whisper";
     public string FramePngPath { get; set; } = string.Empty;
+    public RenderPerformanceOptions RenderPerformance { get; set; } = new();
     public bool PreserveFullFrame { get; set; }
     public RenderPerformanceOptions Performance { get; set; } = new();
     public string ProgressFile { get; set; } = string.Empty;
@@ -586,6 +602,7 @@ public sealed class AppSettings
     public bool EnableOpeningMotion { get; set; }
     public bool EnableColdOpenVo { get; set; } = true;
     public string FramePngPath { get; set; } = string.Empty;
+    public RenderPerformanceOptions RenderPerformance { get; set; } = new();
     public string SequenceRatio { get; set; } = "9:16";
     public string ContentAreaRatio { get; set; } = "9:16";
     public RenderPerformanceOptions Performance { get; set; } = new();
@@ -703,6 +720,18 @@ public enum ProgressKind
 
 public sealed class JobProgress
 {
+    public JobProgress() { }
+
+    public JobProgress(ProgressKind kind, string message, double? percent = null, string? size = null, string? speed = null, string? eta = null)
+    {
+        Kind = kind;
+        Message = message;
+        Percent = percent;
+        Size = size;
+        Speed = speed;
+        Eta = eta;
+    }
+
     public ProgressKind Kind { get; set; } = ProgressKind.Stage;
     public string Message { get; set; } = string.Empty;
     public double? Percent { get; set; }

@@ -39,7 +39,7 @@ public sealed class CompositeVideoCompiler
             var fpsStr = fps.ToString("0.###", Inv);
 
             var segmentPaths = new List<string>();
-            var ttsService = new TtsNarrationService();
+            var ttsService = new TtsService();
 
             for (var i = 0; i < job.Segments.Count; i++)
             {
@@ -54,12 +54,11 @@ public sealed class CompositeVideoCompiler
                 if (!skipColdOpening && !string.IsNullOrWhiteSpace(seg.VoiceOver))
                 {
                     var effectiveTts = ResolveEffectiveTts(ttsOptions, manifest.VoiceProfile);
-                    var rawVoPath = Path.Combine(workDir, $"vo_{segIndex:00}.wav");
-                    var synth = await ttsService.SynthesizeAsync(seg.VoiceOver.Trim(), effectiveTts, rawVoPath, workDir, ct);
-                    if (File.Exists(synth.AudioPath) && new FileInfo(synth.AudioPath).Length > 100)
+                    var generatedPath = await ttsService.GenerateAsync(seg.VoiceOver.Trim(), effectiveTts, new Progress<JobProgress>(), ct);
+                    if (File.Exists(generatedPath) && new FileInfo(generatedPath).Length > 100)
                     {
-                        voWavPath = synth.AudioPath;
-                        voDuration = synth.DurationSeconds;
+                        voWavPath = generatedPath;
+                        voDuration = (await MediaProbe.ProbeAsync(generatedPath, ct)).DurationSeconds;
                     }
                 }
 

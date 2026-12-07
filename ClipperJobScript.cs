@@ -327,7 +327,7 @@ public static class ClipperJobScript
                 OpeningTransitionPreset = !string.IsNullOrWhiteSpace(item.OpeningTransitionPreset) ? item.OpeningTransitionPreset : "smoothleft",
                 PreserveFullFrame = item.PreserveFullFrame ?? false,
                 FlowPrompt = item.FlowPrompt ?? string.Empty,
-                FlowUseHeroFrame = item.FlowUseHeroFrame ?? true,
+                FlowUseHeroFrame = item.FlowUseHeroFrame,
                 IsSelected = item.Selected,
                 Hook = item.Hook,
                 Reason = item.Reason,

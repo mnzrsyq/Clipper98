@@ -27,8 +27,8 @@ private AppSettings _settings = SettingsStore.Load();
 private ScanResult? _scan;
 private ClipperJobManifest? _manifest;
 private string? _manifestPath;
-private readonly List _clips = [];
-private readonly ObservableCollection _uploadItems = [];
+private readonly List<ClipCandidate> _clips = [];
+private readonly ObservableCollection<YouTubeUploadItem> _uploadItems = [];
 private readonly YouTubeUploadService _youtubeUploader = new();
 private YouTubeService? _youtubeService;
 private CancellationTokenSource? _youtubeCts;
@@ -39,7 +39,7 @@ private bool _updatingClipControls;
 private bool _settingManifestMode;
 private bool _loadingQueueMetadata;
 private bool _updatingSelection;
-private List _pendingSchedulePreview = [];
+private List<SchedulePreviewRow> _pendingSchedulePreview = [];
 
 private sealed class SchedulePreviewRow(YouTubeUploadItem source, string market, DateTimeOffset publishAt)
 {
@@ -3236,5 +3236,9 @@ private void WriteLog(string message)
         LogBox.Document.Blocks.Remove(LogBox.Document.Blocks.FirstBlock!);
     LogBox.ScrollToEnd();
 }
+
+private void ThumbnailClipList_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
+private void ThumbnailRemoveSelected_Click(object sender, RoutedEventArgs e) { }
+private void ThumbnailClearAll_Click(object sender, RoutedEventArgs e) { }
 
 }
