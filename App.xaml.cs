@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
@@ -79,8 +80,6 @@ public partial class App : System.Windows.Application
                 request.TtsOptions,
                 progress,
                 CancellationToken.None,
-                request.UseGoogleFlowIntro,
-                request.GoogleFlowAssetPath,
                 request.Performance,
                 request.SequenceRatio,
                 request.ContentAreaRatio,

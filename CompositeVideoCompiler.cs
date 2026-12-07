@@ -1,122 +1,126 @@
-using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace Clipper98;
 
-/// <summary>
-/// Compiles a COMPOSITE_JOB manifest into a 4-layer vertical video using Audio-First TTS Timeline,
-/// auto-generated .ass subtitles, and FFmpeg filter_complex.
-/// </summary>
 public sealed class CompositeVideoCompiler
 {
-    private readonly TtsService _tts = new();
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public async Task<string> CompileJobAsync(
-        CompositeJobManifest composite,
+    public async Task CompileJobAsync(
+        CompositeJobManifest manifest,
         CompositeClipJob job,
         IReadOnlyDictionary<string, string> sourcePaths,
         string outputPath,
-        TtsOptions ttsOverride,
+        TtsOptions ttsOptions,
         bool skipColdOpening,
         RenderPerformanceOptions performance,
         IProgress<JobProgress> progress,
         CancellationToken ct,
-        IReadOnlyDictionary<string, double>? sourceOffsets = null)
+        IReadOnlyDictionary<string, double>? sourceOffsets = null,
+        string sequenceRatio = "9:16",
+        string contentAreaRatio = "9:16")
     {
+        if (job.Segments is null || job.Segments.Count == 0)
+            throw new InvalidOperationException($"Job '{job.ClipId}' tidak memiliki segmen composite.");
+
         var ffmpeg = ProcessRunner.FindTool("ffmpeg")
             ?? throw new FileNotFoundException("ffmpeg.exe tidak ditemukan.");
 
-        var activeSegments = job.Segments
-            .Where(s => !(skipColdOpening && string.Equals(s.Role, "cold_opening", StringComparison.OrdinalIgnoreCase)))
-            .ToList();
-
-        if (activeSegments.Count == 0)
-            throw new InvalidOperationException($"Job '{job.ClipId}' tidak memiliki segmen aktif untuk dirender.");
-
-        var workDir = Path.Combine(Path.GetTempPath(), "Clipper98", "composite", $"{job.ClipId}_{Guid.NewGuid():N}");
+        var workDir = Path.Combine(Path.GetTempPath(), "Clipper98", "composite_compile", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workDir);
 
         try
         {
-            var canvas = composite.Canvas;
-            var width = canvas.Width > 0 ? canvas.Width : 1080;
-            var height = canvas.Height > 0 ? canvas.Height : 1920;
-            var fps = canvas.Fps > 0 ? canvas.Fps : 30;
-            var blurSigma = canvas.BgBlurSigma > 0 ? canvas.BgBlurSigma : 30;
-            var brightness = canvas.BgBrightness;
+            var canvasWidth = manifest.Canvas?.Width > 0 ? manifest.Canvas.Width : 1080;
+            var canvasHeight = manifest.Canvas?.Height > 0 ? manifest.Canvas.Height : 1920;
+            var fps = manifest.Canvas?.Fps is > 0 ? manifest.Canvas.Fps : 30;
+            var fpsStr = fps.ToString("0.###", Inv);
 
-            var effectiveTts = ResolveTtsOptions(composite.VoiceProfile, ttsOverride);
-            var renderedSegments = new List<(string VideoPath, string AudioPath, double DurationSec, CompositeSegment Segment, double StartTimeSec)>();
-            double timelineCursor = 0;
+            var segmentPaths = new List<string>();
+            var ttsService = new TtsNarrationService();
 
-            for (var i = 0; i < activeSegments.Count; i++)
+            for (var i = 0; i < job.Segments.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                var seg = activeSegments[i];
-                progress.Report(JobProgress.Stage($"[{job.ClipId}] Segmen {i + 1}/{activeSegments.Count}: Generate TTS..."));
+                var seg = job.Segments[i];
+                var segIndex = i + 1;
+                progress.Report(JobProgress.Stage($"[{job.ClipId}] Merender layer intro {segIndex}/{job.Segments.Count} ({seg.LayoutMode})..."));
 
-                var voPath = await _tts.GenerateAsync(seg.VoText, effectiveTts, progress, ct);
-                var voProbe = await MediaProbe.ProbeAsync(voPath, ct);
-                var durationSec = voProbe.DurationSeconds ?? 0;
-                if (durationSec <= 0.1) durationSec = Math.Max(1.0, seg.Anchor.EndSeconds - seg.Anchor.StartSeconds);
+                // 1. Resolve VO TTS jika ada
+                string? voWavPath = null;
+                double? voDuration = null;
+                if (!skipColdOpening && !string.IsNullOrWhiteSpace(seg.VoiceOver))
+                {
+                    var effectiveTts = ResolveEffectiveTts(ttsOptions, manifest.VoiceProfile);
+                    var rawVoPath = Path.Combine(workDir, $"vo_{segIndex:00}.wav");
+                    var synth = await ttsService.SynthesizeAsync(seg.VoiceOver.Trim(), effectiveTts, rawVoPath, workDir, ct);
+                    if (File.Exists(synth.AudioPath) && new FileInfo(synth.AudioPath).Length > 100)
+                    {
+                        voWavPath = synth.AudioPath;
+                        voDuration = synth.DurationSeconds;
+                    }
+                }
 
-                var segVideoPath = Path.Combine(workDir, $"seg_{i:D3}.mp4");
-                progress.Report(JobProgress.Stage($"[{job.ClipId}] Segmen {i + 1}/{activeSegments.Count}: Render 4-layer ({seg.Pattern}, {durationSec:0.00}s)..."));
+                // Tentukan durasi segmen: ikuti VO jika lebih panjang dari durasi default, atau minimal 1.2s
+                var baseDuration = Math.Max(0.8, seg.DurationSeconds > 0 ? seg.DurationSeconds : (seg.Anchor.EndSeconds - seg.Anchor.StartSeconds));
+                var segDuration = voDuration is > 0
+                    ? Math.Max(baseDuration, Math.Min(4.5, voDuration.Value + 0.15))
+                    : baseDuration;
 
-                await RenderSegmentVideoAsync(
-                    ffmpeg, seg, sourcePaths, sourceOffsets, segVideoPath,
-                    width, height, fps, blurSigma, brightness, durationSec, performance, ct);
+                var segOutPath = Path.Combine(workDir, $"seg_{segIndex:00}.mp4");
+                await RenderSingleCompositeSegmentAsync(
+                    ffmpeg,
+                    seg,
+                    segDuration,
+                    canvasWidth,
+                    canvasHeight,
+                    fpsStr,
+                    contentAreaRatio,
+                    sourcePaths,
+                    sourceOffsets,
+                    voWavPath,
+                    ttsOptions,
+                    performance,
+                    workDir,
+                    segOutPath,
+                    ct);
 
-                renderedSegments.Add((segVideoPath, voPath, durationSec, seg, timelineCursor));
-                timelineCursor += durationSec;
+                segmentPaths.Add(segOutPath);
             }
 
-            // Concat video segments
-            var videoConcatList = Path.Combine(workDir, "video_concat.txt");
-            await File.WriteAllLinesAsync(videoConcatList,
-                renderedSegments.Select(s => $"file '{s.VideoPath.Replace("'", "'\\''")}'"),
-                new UTF8Encoding(false), ct);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
 
-            // Concat audio segments
-            var audioConcatList = Path.Combine(workDir, "audio_concat.txt");
-            await File.WriteAllLinesAsync(audioConcatList,
-                renderedSegments.Select(s => $"file '{s.AudioPath.Replace("'", "'\\''")}'"),
-                new UTF8Encoding(false), ct);
+            if (segmentPaths.Count == 1)
+            {
+                File.Copy(segmentPaths[0], outputPath, overwrite: true);
+                return;
+            }
 
-            var mergedVoPath = Path.Combine(workDir, "merged_vo.m4a");
-            var audioConcatRes = await ProcessRunner.RunAsync(ffmpeg,
-                ["-y", "-f", "concat", "-safe", "0", "-i", audioConcatList, "-c:a", "aac", "-b:a", "192k", mergedVoPath],
-                workDir, null, ct);
-            if (audioConcatRes.ExitCode != 0)
-                throw new InvalidOperationException("Gagal menggabungkan audio VO: " + audioConcatRes.Tail(8));
+            // Gabungkan semua segmen intro jika lebih dari 1
+            var concatListPath = Path.Combine(workDir, "intro_concat.txt");
+            var lines = segmentPaths.Select(p => $"file '{p.Replace("'", "'\\''")}'");
+            await File.WriteAllLinesAsync(concatListPath, lines, Encoding.UTF8, ct);
 
-            // Mix SFX if available
-            var finalAudioPath = await MixSfxIfAvailableAsync(ffmpeg, mergedVoPath, renderedSegments, workDir, ct);
-
-            // Mux video + final audio (without burning .ass; subtitle handled by Tab 1 Whisper pipeline)
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            var threads = performance.ResolveThreads().ToString(CultureInfo.InvariantCulture);
-
-            progress.Report(JobProgress.Stage($"[{job.ClipId}] Finalisasi Intro Composite (4-layer + audio mix)..."));
-            var finalRes = await ProcessRunner.RunAsync(ffmpeg,
-            [
+            var concatArgs = new List<string>
+            {
                 "-y",
-                "-f", "concat", "-safe", "0", "-i", videoConcatList,
-                "-i", finalAudioPath,
-                "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k",
-                "-threads", threads,
-                "-shortest",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", concatListPath,
+                "-c:v", "libx264",
+                "-preset", performance.CpuPreset,
+                "-crf", "20",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-b:a", "192k",
                 outputPath
-            ], workDir, null, ct);
+            };
 
-            if (finalRes.ExitCode != 0)
-                throw new InvalidOperationException("Gagal merender final composite video: " + finalRes.Tail(10));
-
-            progress.Report(JobProgress.Stage($"[{job.ClipId}] Selesai -> {Path.GetFileName(outputPath)}"));
-            return outputPath;
+            var res = await ProcessRunner.RunAsync(ffmpeg, concatArgs, workDir, null, ct);
+            if (res.ExitCode != 0)
+                throw new InvalidOperationException($"Gagal menyatukan segmen intro [{job.ClipId}]: {res.Tail(8)}");
         }
         finally
         {
@@ -124,199 +128,173 @@ public sealed class CompositeVideoCompiler
         }
     }
 
-    private static TtsOptions ResolveTtsOptions(CompositeVoiceProfile profile, TtsOptions uiOverride)
+    private static TtsOptions ResolveEffectiveTts(TtsOptions baseOptions, CompositeVoiceProfile? profile)
     {
-        if (!string.IsNullOrWhiteSpace(uiOverride.Voice))
-            return uiOverride;
-
-        var provider = profile.Engine.Contains("fish", StringComparison.OrdinalIgnoreCase) ? "fish" : "edge";
-        var rateStr = (profile.Rate ?? "+0%").Trim().TrimEnd('%');
-        _ = int.TryParse(rateStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ratePercent);
+        if (profile is null) return baseOptions;
         return new TtsOptions
         {
-            Provider = provider,
-            Voice = string.IsNullOrWhiteSpace(profile.VoiceId) ? "en-US-GuyNeural" : profile.VoiceId,
-            RatePercent = ratePercent
+            Provider = !string.IsNullOrWhiteSpace(profile.Provider) ? profile.Provider : baseOptions.Provider,
+            Voice = !string.IsNullOrWhiteSpace(profile.Voice) ? profile.Voice : baseOptions.Voice,
+            RatePercent = profile.RatePercent ?? baseOptions.RatePercent,
+            VolumePercent = profile.VolumePercent ?? baseOptions.VolumePercent,
+            OriginalVolumePercent = profile.OriginalVolumePercent ?? baseOptions.OriginalVolumePercent,
+            PitchCents = profile.PitchCents ?? baseOptions.PitchCents
         };
     }
 
-    private static async Task RenderSegmentVideoAsync(
+    private static async Task RenderSingleCompositeSegmentAsync(
         string ffmpeg,
         CompositeSegment seg,
-        IReadOnlyDictionary<string, string> sourcePaths,
-        IReadOnlyDictionary<string, double>? sourceOffsets,
-        string outputPath,
+        double duration,
         int width,
         int height,
-        int fps,
-        double blurSigma,
-        double brightness,
-        double durationSec,
+        string fpsStr,
+        string contentAreaRatio,
+        IReadOnlyDictionary<string, string> sourcePaths,
+        IReadOnlyDictionary<string, double>? sourceOffsets,
+        string? voWavPath,
+        TtsOptions ttsOptions,
         RenderPerformanceOptions performance,
+        string workDir,
+        string outputPath,
         CancellationToken ct)
     {
-        if (!sourcePaths.TryGetValue(seg.Anchor.SourceId, out var anchorPath) || !File.Exists(anchorPath))
-            throw new FileNotFoundException($"Source '{seg.Anchor.SourceId}' tidak ditemukan untuk segmen {seg.SegId}.");
+        var anchorPath = ResolveSourcePath(seg.Anchor.SourceId, sourcePaths);
+        var anchorOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Anchor.SourceId, out var aOff) ? aOff : 0.0;
+        var anchorStart = Math.Max(0, seg.Anchor.StartSeconds - anchorOffset);
 
-        var dur = durationSec.ToString("0.000", CultureInfo.InvariantCulture);
-        var anchorOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Anchor.SourceId, out var ao) ? ao : 0;
-        var anchorStart = Math.Max(0, seg.Anchor.StartSeconds - anchorOffset).ToString("0.000", CultureInfo.InvariantCulture);
-        var anchorScale = seg.Anchor.Scale > 0 ? seg.Anchor.Scale : 1.0;
+        var durStr = duration.ToString("0.###", Inv);
+        var aStartStr = anchorStart.ToString("0.###", Inv);
 
-        var args = new List<string>
+        var hasOverlay = seg.Overlay is not null && !string.IsNullOrWhiteSpace(seg.Overlay.SourceId);
+        var layout = (seg.LayoutMode ?? "center_hero").Trim().ToLowerInvariant();
+        if (!hasOverlay && layout is "split_screen" or "pip_card")
+            layout = "center_hero";
+
+        var args = new List<string> { "-y" };
+
+        // Input 0: Anchor Video
+        args.AddRange(["-ss", aStartStr, "-t", durStr, "-i", anchorPath]);
+
+        var nextInputIndex = 1;
+        var overlayInputIndex = -1;
+        if (hasOverlay && seg.Overlay is not null)
         {
-            "-y",
-            "-ss", anchorStart, "-t", dur, "-i", anchorPath
-        };
-
-        var hasOverlay = seg.Overlay is not null
-            && !string.IsNullOrWhiteSpace(seg.Overlay.SourceId)
-            && sourcePaths.TryGetValue(seg.Overlay.SourceId, out var overlayPath)
-            && File.Exists(overlayPath);
-
-        if (hasOverlay)
-        {
-            var ovOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Overlay!.SourceId, out var oo) ? oo : 0;
-            var ovStart = Math.Max(0, seg.Overlay!.StartSeconds - ovOffset).ToString("0.000", CultureInfo.InvariantCulture);
-            args.AddRange(["-ss", ovStart, "-t", dur, "-i", sourcePaths[seg.Overlay.SourceId]]);
+            var ovPath = ResolveSourcePath(seg.Overlay.SourceId, sourcePaths);
+            var ovOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Overlay.SourceId, out var oOff) ? oOff : 0.0;
+            var ovStart = Math.Max(0, seg.Overlay.StartSeconds - ovOffset);
+            args.AddRange(["-ss", ovStart.ToString("0.###", Inv), "-t", durStr, "-i", ovPath]);
+            overlayInputIndex = nextInputIndex++;
         }
 
-        var inv = CultureInfo.InvariantCulture;
-        var v1 = $"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},gblur=sigma={blurSigma.ToString("0.##", inv)},eq=brightness={brightness.ToString("0.##", inv)}[v1]";
-        string filterComplex;
-
-        var pattern = (seg.Pattern ?? "center_hero").ToLowerInvariant();
-        if (pattern == "split_screen" && hasOverlay)
+        var voInputIndex = -1;
+        if (!string.IsNullOrWhiteSpace(voWavPath) && File.Exists(voWavPath))
         {
-            var halfH = (height - 8) / 2; // 956 for 1920
-            var v2 = $"[0:v]scale={width}:{halfH}:force_original_aspect_ratio=increase,crop={width}:{halfH}[v2]";
-            var v3 = $"[1:v]scale={width}:{halfH}:force_original_aspect_ratio=increase,crop={width}:{halfH}[v3]";
-            filterComplex = $"{v1};{v2};{v3};[v1][v2]overlay=0:0[tmp1];[tmp1][v3]overlay=0:{halfH + 8}[vout]";
+            args.AddRange(["-i", voWavPath]);
+            voInputIndex = nextInputIndex++;
         }
-        else if (pattern == "pip_card" && hasOverlay)
+
+        // Input audio silence fallback
+        args.AddRange(["-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
+        var silenceInputIndex = nextInputIndex++;
+
+        var filter = new StringBuilder();
+
+        // Hitung tinggi area konten jika 4:5 (1080x1350) vs 9:16 (1080x1920)
+        var isFourByFive = string.Equals(contentAreaRatio, "4:5", StringComparison.OrdinalIgnoreCase);
+        var activeHeight = isFourByFive ? (int)Math.Round(width * 5.0 / 4.0) : height;
+        var activeY = (height - activeHeight) / 2;
+
+        if (layout == "split_screen" && overlayInputIndex >= 0)
         {
-            var v2W = (int)Math.Round(width * 0.9);
-            var v2H = (int)Math.Round(810 * 0.9);
-            var v2X = (width - v2W) / 2;
-            var v2Y = 640;
-            var v2 = $"[0:v]scale={v2W}:{v2H}:force_original_aspect_ratio=increase,crop={v2W}:{v2H}[v2]";
-            var v3 = $"[1:v]scale=800:450:force_original_aspect_ratio=increase,crop=800:450,pad=808:458:4:4:white@0.85[v3]";
-            filterComplex = $"{v1};{v2};{v3};[v1][v2]overlay={v2X}:{v2Y}[tmp1];[tmp1][v3]overlay=(W-w)/2:150[vout]";
+            var halfH = height / 2;
+            filter.Append($"[0:v]fps={fpsStr},scale={width}:{halfH}:force_original_aspect_ratio=increase,crop={width}:{halfH},setsar=1[top];");
+            filter.Append($"[{overlayInputIndex}:v]fps={fpsStr},scale={width}:{halfH}:force_original_aspect_ratio=increase,crop={width}:{halfH},setsar=1[bot];");
+            filter.Append("[top][bot]vstack=inputs=2[base];");
+            filter.Append($"[base]drawbox=x=0:y={halfH - 3}:w={width}:h=6:color=white@0.85:t=fill,format=yuv420p[vout];");
+        }
+        else if (layout == "pip_card" && overlayInputIndex >= 0)
+        {
+            // Background blur full 9:16 + Anchor utama + Overlay PiP card di pojok kanan atas
+            var pipW = (int)(width * 0.42);
+            var pipH = (int)(pipW * 16.0 / 9.0);
+            var pipX = width - pipW - 44;
+            var pipY = Math.Max(90, activeY + 44);
+
+            filter.Append($"[0:v]fps={fpsStr},split=2[bg_src][fg_src];");
+            filter.Append($"[bg_src]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=24:6,setsar=1[bg];");
+            filter.Append($"[fg_src]scale={width}:{activeHeight}:force_original_aspect_ratio=decrease,pad={width}:{activeHeight}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1[fg];");
+            filter.Append($"[bg][fg]overlay=0:{activeY}[stage];");
+            filter.Append($"[{overlayInputIndex}:v]fps={fpsStr},scale={pipW}:{pipH}:force_original_aspect_ratio=increase,crop={pipW}:{pipH},pad={pipW + 8}:{pipH + 8}:4:4:color=white,setsar=1[pip];");
+            filter.Append($"[stage][pip]overlay={pipX}:{pipY},format=yuv420p[vout];");
         }
         else
         {
-            // center_hero (V1 + V2 4:3 centered at y=555)
-            var scaledW = (int)Math.Round(width * anchorScale);
-            var scaledH = (int)Math.Round(810 * anchorScale);
-            var v2 = $"[0:v]scale={scaledW}:{scaledH}:force_original_aspect_ratio=increase,crop={width}:810[v2]";
-            filterComplex = $"{v1};{v2};[v1][v2]overlay=0:555[vout]";
+            // center_hero: Blur background 9:16 + sharp video di tengah (dengan sedikit zoom punch agar dinamis)
+            filter.Append($"[0:v]fps={fpsStr},split=2[bg_src][fg_src];");
+            filter.Append($"[bg_src]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=26:6,setsar=1[bg];");
+            filter.Append($"[fg_src]scale={width}:{activeHeight}:force_original_aspect_ratio=decrease,setsar=1[fg];");
+            filter.Append($"[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[vout];");
+        }
+
+        // Audio mixing: Original audio (volume diatur/ducked saat ada VO) + VO TTS
+        var origProbe = await MediaProbe.ProbeAsync(anchorPath, ct);
+        var origVol = Math.Clamp(ttsOptions.OriginalVolumePercent, 0, 150) / 100.0;
+        if (voInputIndex >= 0)
+            origVol = Math.Min(origVol, 0.35); // Ducking otomatis saat VO masuk agar suara jelas
+
+        var origVolStr = origVol.ToString("0.###", Inv);
+
+        if (origProbe.HasAudio)
+        {
+            filter.Append($"[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={origVolStr}[a_orig];");
+        }
+        else
+        {
+            filter.Append($"[{silenceInputIndex}:a]aformat=channel_layouts=stereo[a_orig];");
+        }
+
+        if (voInputIndex >= 0)
+        {
+            var voVol = Math.Clamp(ttsOptions.VolumePercent, 0, 150) / 100.0;
+            var voVolStr = voVol.ToString("0.###", Inv);
+            filter.Append($"[{voInputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,volume={voVolStr}[a_vo];");
+            filter.Append("[a_orig][a_vo]amix=inputs=2:duration=first:dropout_transition=0,apad[a_mix];");
+            filter.Append($"[a_mix]atrim=0:{durStr}[aout]");
+        }
+        else
+        {
+            filter.Append($"[a_orig]apad,atrim=0:{durStr}[aout]");
         }
 
         args.AddRange([
-            "-filter_complex", filterComplex,
+            "-filter_complex", filter.ToString(),
             "-map", "[vout]",
-            "-r", fps.ToString(inv),
-            "-t", dur,
-            "-an",
-            "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-pix_fmt", "yuv420p",
+            "-map", "[aout]",
+            "-t", durStr,
+            "-c:v", "libx264",
+            "-preset", performance.CpuPreset,
+            "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "192k",
             outputPath
         ]);
 
-        var res = await ProcessRunner.RunAsync(ffmpeg, args, Path.GetDirectoryName(outputPath)!, null, ct);
-        if (res.ExitCode != 0)
-            throw new InvalidOperationException($"Gagal merender segmen {seg.SegId}: {res.Tail(8)}");
-    }
-
-    private static async Task<string> MixSfxIfAvailableAsync(
-        string ffmpeg,
-        string mergedVoPath,
-        List<(string VideoPath, string AudioPath, double DurationSec, CompositeSegment Segment, double StartTimeSec)> segments,
-        string workDir,
-        CancellationToken ct)
-    {
-        var sfxDir = Path.Combine(AppContext.BaseDirectory, "assets", "sfx");
-        var sfxInputs = new List<(string Path, long DelayMs)>();
-
-        foreach (var seg in segments)
-        {
-            if (string.IsNullOrWhiteSpace(seg.Segment.Sfx)) continue;
-            var wav = Path.Combine(sfxDir, seg.Segment.Sfx + ".wav");
-            var mp3 = Path.Combine(sfxDir, seg.Segment.Sfx + ".mp3");
-            var found = File.Exists(wav) ? wav : File.Exists(mp3) ? mp3 : null;
-            if (found is not null)
-                sfxInputs.Add((found, (long)Math.Round(seg.StartTimeSec * 1000)));
-        }
-
-        if (sfxInputs.Count == 0) return mergedVoPath;
-
-        var args = new List<string> { "-y", "-i", mergedVoPath };
-        var filterParts = new List<string>();
-        var mixLabels = new List<string> { "[0:a]" };
-
-        for (var i = 0; i < sfxInputs.Count; i++)
-        {
-            args.AddRange(["-i", sfxInputs[i].Path]);
-            var idx = i + 1;
-            var delay = sfxInputs[i].DelayMs;
-            filterParts.Add($"[{idx}:a]adelay={delay}|{delay},volume=0.35[sfx{i}]");
-            mixLabels.Add($"[sfx{i}]");
-        }
-
-        filterParts.Add($"{string.Join("", mixLabels)}amix=inputs={mixLabels.Count}:duration=first:dropout_transition=2[aout]");
-        var mixedPath = Path.Combine(workDir, "mixed_audio.m4a");
-
-        args.AddRange([
-            "-filter_complex", string.Join(";", filterParts),
-            "-map", "[aout]",
-            "-c:a", "aac", "-b:a", "192k",
-            mixedPath
-        ]);
-
         var res = await ProcessRunner.RunAsync(ffmpeg, args, workDir, null, ct);
-        return res.ExitCode == 0 ? mixedPath : mergedVoPath;
+        if (res.ExitCode != 0)
+            throw new InvalidOperationException($"FFmpeg composite error ({layout}): {res.Tail(10)}");
     }
 
-    private static void WriteCompositeAss(
-        string assPath,
-        List<(string VideoPath, string AudioPath, double DurationSec, CompositeSegment Segment, double StartTimeSec)> segments,
-        int width,
-        int height)
+    private static string ResolveSourcePath(string sourceId, IReadOnlyDictionary<string, string> sourcePaths)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("[Script Info]");
-        sb.AppendLine("ScriptType: v4.00+");
-        sb.AppendLine($"PlayResX: {width}");
-        sb.AppendLine($"PlayResY: {height}");
-        sb.AppendLine("WrapStyle: 2");
-        sb.AppendLine();
-        sb.AppendLine("[V4+ Styles]");
-        sb.AppendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding");
-        sb.AppendLine("Style: Default,Arial,62,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,260,1");
-        sb.AppendLine("Style: Badge,Arial,44,&H00000000,&H0000FFFF,&H0000FFFF,&H0000FFFF,-1,0,0,0,100,100,0,0,3,12,0,8,40,40,90,1");
-        sb.AppendLine();
-        sb.AppendLine("[Events]");
-        sb.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");
+        if (!string.IsNullOrWhiteSpace(sourceId) && sourcePaths.TryGetValue(sourceId, out var path) && File.Exists(path))
+            return path;
 
-        foreach (var seg in segments)
-        {
-            var start = FormatAssTime(seg.StartTimeSec);
-            var end = FormatAssTime(seg.StartTimeSec + seg.DurationSec);
-            var text = (seg.Segment.VoText ?? string.Empty).Replace("\r", " ").Replace("\n", "\\N");
-            sb.AppendLine($"Dialogue: 0,{start},{end},Default,,0,0,0,,{text}");
+        var first = sourcePaths.Values.FirstOrDefault(File.Exists);
+        if (!string.IsNullOrWhiteSpace(first))
+            return first;
 
-            if (!string.IsNullOrWhiteSpace(seg.Segment.BadgeText))
-            {
-                var badge = seg.Segment.BadgeText.Replace("\r", " ").Replace("\n", " ");
-                sb.AppendLine($"Dialogue: 1,{start},{end},Badge,,0,0,0,,{badge}");
-            }
-        }
-
-        File.WriteAllText(assPath, sb.ToString(), new UTF8Encoding(false));
-    }
-
-    private static string FormatAssTime(double seconds)
-    {
-        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}.{ts.Milliseconds / 10:D2}";
+        throw new FileNotFoundException($"Source video untuk '{sourceId}' tidak ditemukan di cache composite.");
     }
 }

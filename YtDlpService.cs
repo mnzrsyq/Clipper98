@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -156,7 +157,6 @@ public sealed class YtDlpService
         var downloaded = File.Exists(destination) ? destination : Directory.EnumerateFiles(workDir, "*.mp4").FirstOrDefault()
             ?? throw new InvalidOperationException("The clip video could not be found after download.");
 
-        // yt-dlp bisa selesai dengan kode 0 tetapi meninggalkan mp4 kosong (hanya header); klip nyata selalu jauh lebih besar.
         var size = new FileInfo(downloaded).Length;
         if (size < 20_000)
             throw new InvalidOperationException($"The download produced an empty file ({size} bytes). yt-dlp log: {result.Tail(8)}");
@@ -171,10 +171,12 @@ public sealed class YtDlpService
         {
             var fields = line.Split('|');
             if (fields.Length < 4) return;
-            report(new JobProgress(
-                ProgressKind.Download, message,
-                ParsePercent(fields[1]), Clean(fields[2]), Clean(fields[3]),
-                fields.Length > 4 ? Clean(fields[4]) : null));
+            report(JobProgress.Download(
+                message,
+                ParsePercent(fields[1]),
+                fields.Length > 4 ? Clean(fields[4]) : null,
+                Clean(fields[2]),
+                Clean(fields[3])));
             return;
         }
 
@@ -190,10 +192,10 @@ public sealed class YtDlpService
                       + int.Parse(time.Groups[2].Value, CultureInfo.InvariantCulture) * 60
                       + double.Parse(time.Groups[3].Value, CultureInfo.InvariantCulture);
         var speed = FfmpegSpeed.Match(line);
-        report(new JobProgress(
-            ProgressKind.Download, message,
+        report(JobProgress.Download(
+            message,
             Math.Clamp(seconds / sectionLength * 100, 0, 100),
-            speed.Success ? speed.Groups[1].Value + "x" : null));
+            speed: speed.Success ? speed.Groups[1].Value + "x" : null));
     }
 
     private static double? ParsePercent(string text)

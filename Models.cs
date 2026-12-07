@@ -1,37 +1,103 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+
 namespace Clipper98;
 
-using System.Text.Json.Serialization;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
-using System.Globalization;
-
-public sealed class FlowThumbnailClipItem : INotifyPropertyChanged
+public sealed class ScanResult
 {
-    private string _status = "Pending";
-    private string _prompt = string.Empty;
-    private bool _useHeroFrame = true;
+    public string Title { get; set; } = string.Empty;
+    public double Duration { get; set; }
+    public string TranscriptSource { get; set; } = string.Empty;
+    public List<TranscriptCue> Cues { get; set; } = [];
+    public List<ClipCandidate> Clips { get; set; } = [];
+}
 
-    public string Title { get; init; } = string.Empty;
-    public string HeroImagePath { get; init; } = string.Empty;
-    public string SecondaryImagePath { get; init; } = string.Empty;
-    public bool HasHeroImage => !string.IsNullOrWhiteSpace(HeroImagePath) && System.IO.File.Exists(HeroImagePath);
+public class TranscriptCue
+{
+    public double Start { get; set; }
+    public double End { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public List<WordTiming> Words { get; set; } = [];
+}
 
-    public string Prompt
+public sealed class SubtitleCue : TranscriptCue
+{
+    public new List<SubtitleWord> Words { get; set; } = [];
+}
+
+public class WordTiming
+{
+    public double Start { get; set; }
+    public double End { get; set; }
+    public string Text { get; set; } = string.Empty;
+}
+
+public sealed class SubtitleWord : WordTiming { }
+
+public sealed class ClipCandidate : INotifyPropertyChanged
+{
+    private bool _isSelected = true;
+
+    public string Name { get; set; } = string.Empty;
+    public double Start { get; set; }
+    public double End { get; set; }
+    public double? HeroFrameSeconds { get; set; }
+    public double? SecondaryFrameSeconds { get; set; }
+    public string ThumbnailHook { get; set; } = string.Empty;
+    public string ThumbnailFontName { get; set; } = "Anton";
+    public bool EnableOpeningMotion { get; set; }
+    public bool EnableColdOpenVo { get; set; } = true;
+    public double OpeningMotionDurationSeconds { get; set; } = 3.0;
+    public string OpeningTransitionPreset { get; set; } = "smoothleft";
+    public bool PreserveFullFrame { get; set; }
+
+    public bool IsSelected
     {
-        get => _prompt;
-        set { _prompt = value; OnPropertyChanged(); }
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            OnPropertyChanged();
+        }
     }
 
-    public bool UseHeroFrame
-    {
-        get => _useHeroFrame;
-        set { _useHeroFrame = value; OnPropertyChanged(); }
-    }
+    public string Hook { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public string Caption { get; set; } = string.Empty;
+    public string Hashtags { get; set; } = string.Empty;
+    public string YouTubeTitle { get; set; } = string.Empty;
+    public string YouTubeDescription { get; set; } = string.Empty;
+    public string TargetMarket { get; set; } = string.Empty;
+    public string MarketLanguage { get; set; } = string.Empty;
+    public string PublishDay { get; set; } = string.Empty;
+    public int PublishSlot { get; set; }
+    public string SourceId { get; set; } = string.Empty;
+    public string SourceUrl { get; set; } = string.Empty;
+    public string SourceTitle { get; set; } = string.Empty;
+    public double? SourceDurationSeconds { get; set; }
+    public List<KeptSegment> KeptSegments { get; set; } = [];
+    public ClipCompositeConfig? Composite { get; set; }
 
-    public string Status
+    public string TimeRange => $"{FormatTime(Start)} - {FormatTime(End)}";
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(YouTubeTitle)
+        ? (string.IsNullOrWhiteSpace(Hook) ? Name : Hook)
+        : YouTubeTitle;
+
+    public string ScheduleBadge => string.IsNullOrWhiteSpace(PublishDay) || PublishSlot <= 0
+        ? string.Empty
+        : $"{PublishDay} · Slot {PublishSlot}";
+
+    private static string FormatTime(double seconds)
     {
-        get => _status;
-        set { _status = value; OnPropertyChanged(); }
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:00}:{ts.Seconds:00}"
+            : $"{ts.Minutes:00}:{ts.Seconds:00}";
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -39,232 +105,328 @@ public sealed class FlowThumbnailClipItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public sealed class SubtitleCue
+public class KeptSegment
 {
-    public double Start { get; init; }
-    public double End { get; init; }
-    public string Text { get; init; } = string.Empty;
-    public List<SubtitleWord> Words { get; init; } = [];
+    [JsonPropertyName("start_seconds")]
+    public double StartSeconds { get; set; }
+
+    [JsonPropertyName("end_seconds")]
+    public double EndSeconds { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
+
+    [JsonPropertyName("narration")]
+    public string Narration { get; set; } = string.Empty;
+
+    [JsonPropertyName("narration_offset_seconds")]
+    public double NarrationOffsetSeconds { get; set; }
+
+    [JsonIgnore]
+    public double DurationSeconds => Math.Max(0, EndSeconds - StartSeconds);
+
+    [JsonIgnore]
+    public string TimeRange => $"{TimeSpan.FromSeconds(StartSeconds):mm\\:ss} - {TimeSpan.FromSeconds(EndSeconds):mm\\:ss}";
 }
 
-public sealed class SubtitleWord
+public sealed class CondensedSegment : KeptSegment { }
+
+// ==========================================
+// COMPOSITE INTRO MODELS (4-LAYER HOOK)
+// ==========================================
+
+public sealed class ClipCompositeConfig
 {
-    public double Start { get; init; }
-    public double End { get; init; }
-    public string Text { get; init; } = string.Empty;
+    [JsonPropertyName("segments")]
+    public List<CompositeSegment> Segments { get; set; } = [];
 }
 
-public sealed class ClipCandidate
+public sealed class CompositeJobManifest
 {
-    public bool IsSelected { get; set; } = true;
-    public string Name { get; set; } = string.Empty;
-    public string SourceId { get; set; } = string.Empty;
-    public string SourceUrl { get; init; } = string.Empty;
-    public string SourceTitle { get; init; } = string.Empty;
-    public double? SourceDurationSeconds { get; init; }
-    public double Start { get; set; }
-    public double End { get; set; }
-    public string Hook { get; set; } = string.Empty;
-    public string Reason { get; init; } = string.Empty;
-    public string Caption { get; init; } = string.Empty;
-    public string Hashtags { get; init; } = string.Empty;
-    public string YouTubeTitle { get; set; } = string.Empty;
-    public string YouTubeDescription { get; set; } = string.Empty;
-    public string TargetMarket { get; set; } = string.Empty;
-    public string MarketLanguage { get; set; } = string.Empty;
-    public string PublishDay { get; set; } = string.Empty;
-    public int PublishSlot { get; set; }
-    public double? HeroFrameSeconds { get; set; }
-    public double? SecondaryFrameSeconds { get; set; }
-    public string ThumbnailHook { get; set; } = string.Empty;
-    public string FlowPrompt { get; set; } = string.Empty;
-    public bool EnableOpeningMotion { get; set; }
-    public bool EnableColdOpenVo { get; set; } = true;
-    public double OpeningMotionDurationSeconds { get; set; } = 2.0;
-    public string OpeningTransitionPreset { get; set; } = "fade";
-    public string ThumbnailFontName { get; set; } = "Anton";
-    public bool PreserveFullFrame { get; set; }
-    public bool FlowUseHeroFrame { get; set; } = true;
-    public List<CondensedSegment> KeptSegments { get; set; } = [];
-    public CompositeClipBlock? Composite { get; set; }
-    public string DisplayTitle => !string.IsNullOrWhiteSpace(YouTubeTitle) ? YouTubeTitle : (!string.IsNullOrWhiteSpace(Hook) ? Hook : Name);
-    public string TimeRange => $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}";
+    [JsonPropertyName("canvas")]
+    public CompositeCanvasConfig Canvas { get; set; } = new();
+
+    [JsonPropertyName("voice_profile")]
+    public CompositeVoiceProfile VoiceProfile { get; set; } = new();
+
+    [JsonPropertyName("jobs")]
+    public List<CompositeClipJob> Jobs { get; set; } = [];
 }
 
-public sealed class CondensedSegment
+public sealed class CompositeCanvasConfig
 {
-    [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
-    [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
-    [JsonPropertyName("reason")] public string Reason { get; set; } = string.Empty;
-    [JsonPropertyName("narration")] public string Narration { get; set; } = string.Empty;
-    [JsonPropertyName("narration_offset_seconds")] public double NarrationOffsetSeconds { get; set; }
-    [JsonIgnore] public double DurationSeconds => EndSeconds - StartSeconds;
-    [JsonIgnore] public string TimeRange => $"{TimeSpan.FromSeconds(StartSeconds):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(EndSeconds):hh\\:mm\\:ss}";
+    [JsonPropertyName("width")]
+    public int Width { get; set; } = 1080;
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; } = 1920;
+
+    [JsonPropertyName("fps")]
+    public double Fps { get; set; } = 30;
+}
+
+public sealed class CompositeVoiceProfile
+{
+    [JsonPropertyName("provider")]
+    public string Provider { get; set; } = string.Empty;
+
+    [JsonPropertyName("voice")]
+    public string Voice { get; set; } = string.Empty;
+
+    [JsonPropertyName("rate_percent")]
+    public int? RatePercent { get; set; }
+
+    [JsonPropertyName("volume_percent")]
+    public int? VolumePercent { get; set; }
+
+    [JsonPropertyName("original_volume_percent")]
+    public int? OriginalVolumePercent { get; set; }
+
+    [JsonPropertyName("pitch_cents")]
+    public int? PitchCents { get; set; }
+}
+
+public sealed class CompositeClipJob
+{
+    [JsonPropertyName("clip_id")]
+    public string ClipId { get; set; } = string.Empty;
+
+    [JsonPropertyName("primary_source_id")]
+    public string PrimarySourceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("segments")]
+    public List<CompositeSegment> Segments { get; set; } = [];
+}
+
+public sealed class CompositeSegment
+{
+    [JsonPropertyName("layout_mode")]
+    public string LayoutMode { get; set; } = "center_hero";
+
+    [JsonPropertyName("duration_seconds")]
+    public double DurationSeconds { get; set; } = 2.5;
+
+    [JsonPropertyName("voice_over")]
+    public string VoiceOver { get; set; } = string.Empty;
+
+    [JsonPropertyName("on_screen_text")]
+    public string OnScreenText { get; set; } = string.Empty;
+
+    [JsonPropertyName("anchor")]
+    public CompositeSourceRef Anchor { get; set; } = new();
+
+    [JsonPropertyName("overlay")]
+    public CompositeSourceRef? Overlay { get; set; }
+}
+
+public sealed class CompositeSourceRef
+{
+    [JsonPropertyName("source_id")]
+    public string SourceId { get; set; } = "source_01";
+
+    [JsonPropertyName("start_seconds")]
+    public double StartSeconds { get; set; }
+
+    [JsonPropertyName("end_seconds")]
+    public double EndSeconds { get; set; }
+}
+
+// ==========================================
+// MANIFEST & JOB MODELS
+// ==========================================
+
+public sealed class ManifestConstraints
+{
+    [JsonPropertyName("max_height")]
+    public int MaxHeight { get; set; } = 1080;
 }
 
 public sealed class ClipperJobManifest
 {
-    [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; } = 1;
-    [JsonPropertyName("mode")] public string Mode { get; set; } = "short_clips";
-    [JsonPropertyName("source")] public ClipperJobSource Source { get; set; } = new();
-    [JsonPropertyName("sources")] public List<ClipperJobSource> Sources { get; set; } = [];
-    [JsonPropertyName("composite_defaults")] public CompositeDefaultsConfig? CompositeDefaults { get; set; }
-    [JsonPropertyName("requested_candidate_count")] public int RequestedCandidateCount { get; set; } = 5;
-    [JsonPropertyName("requested_slot_count")] public int? RequestedSlotCount { get; set; }
-    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
-    [JsonPropertyName("target_duration_seconds")] public int TargetDurationSeconds { get; set; }
-    [JsonPropertyName("condensed_summary")] public string CondensedSummary { get; set; } = string.Empty;
-    [JsonPropertyName("youtube_title")] public string YouTubeTitle { get; set; } = string.Empty;
-    [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
-    [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
-    [JsonPropertyName("secondary_frame_seconds")] public double? SecondaryFrameSeconds { get; set; }
-    [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
-    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
-    [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
-    [JsonPropertyName("enable_opening_motion")] public bool? EnableOpeningMotion { get; set; }
-    [JsonPropertyName("enable_cold_open_vo")] public bool? EnableColdOpenVo { get; set; }
-    [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
-    [JsonPropertyName("opening_transition_preset")] public string? OpeningTransitionPreset { get; set; }
-    [JsonPropertyName("preserve_full_frame")] public bool? PreserveFullFrame { get; set; }
-    [JsonPropertyName("keep_segments")] public List<CondensedSegment> KeepSegments { get; set; } = [];
-    [JsonPropertyName("constraints")] public ClipperJobConstraints Constraints { get; set; } = new();
-    [JsonPropertyName("clips_data")] public List<ClipperJobClip> ClipsData { get; set; } = [];
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = 1;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "short_clips";
+
+    [JsonPropertyName("target_duration_seconds")]
+    public int TargetDurationSeconds { get; set; }
+
+    [JsonPropertyName("target_market")]
+    public string TargetMarket { get; set; } = string.Empty;
+
+    [JsonPropertyName("requested_candidate_count")]
+    public int RequestedCandidateCount { get; set; } = 1;
+
+    [JsonPropertyName("requested_slot_count")]
+    public int? RequestedSlotCount { get; set; }
+
+    [JsonPropertyName("condensed_summary")]
+    public string CondensedSummary { get; set; } = string.Empty;
+
+    [JsonPropertyName("youtube_title")]
+    public string YouTubeTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("youtube_description")]
+    public string YouTubeDescription { get; set; } = string.Empty;
+
+    [JsonPropertyName("hero_frame_seconds")]
+    public double? HeroFrameSeconds { get; set; }
+
+    [JsonPropertyName("secondary_frame_seconds")]
+    public double? SecondaryFrameSeconds { get; set; }
+
+    [JsonPropertyName("thumbnail_hook")]
+    public string ThumbnailHook { get; set; } = string.Empty;
+
+    [JsonPropertyName("thumbnail_font")]
+    public string ThumbnailFont { get; set; } = "Anton";
+
+    [JsonPropertyName("enable_opening_motion")]
+    public bool? EnableOpeningMotion { get; set; }
+
+    [JsonPropertyName("enable_cold_open_vo")]
+    public bool? EnableColdOpenVo { get; set; } = true;
+
+    [JsonPropertyName("opening_motion_duration_seconds")]
+    public double? OpeningMotionDurationSeconds { get; set; } = 3.0;
+
+    [JsonPropertyName("opening_transition_preset")]
+    public string OpeningTransitionPreset { get; set; } = "smoothleft";
+
+    [JsonPropertyName("constraints")]
+    public ManifestConstraints Constraints { get; set; } = new();
+
+    [JsonPropertyName("source")]
+    public ClipperJobSource Source { get; set; } = new();
+
+    [JsonPropertyName("sources")]
+    public List<ClipperJobSource> Sources { get; set; } = [];
+
+    [JsonPropertyName("clips_data")]
+    public List<ClipperJobClip> ClipsData { get; set; } = [];
+
+    [JsonPropertyName("keep_segments")]
+    public List<KeptSegment> KeepSegments { get; set; } = [];
+
+    [JsonPropertyName("composite_defaults")]
+    public CompositeJobManifest? CompositeDefaults { get; set; }
 }
 
 public sealed class ClipperJobSource
 {
-    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
-    [JsonPropertyName("platform")] public string Platform { get; set; } = "youtube";
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("video_id")] public string VideoId { get; set; } = string.Empty;
-    [JsonPropertyName("title")] public string Title { get; set; } = "Video YouTube";
-    [JsonPropertyName("duration_seconds")] public double? DurationSeconds { get; set; }
-    [JsonPropertyName("language")] public string Language { get; set; } = string.Empty;
-    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
-}
+    [JsonPropertyName("source_id")]
+    public string SourceId { get; set; } = "source_01";
 
-public sealed class ClipperJobConstraints
-{
-    [JsonPropertyName("min_duration_seconds")] public int MinDurationSeconds { get; set; }
-    [JsonPropertyName("max_duration_seconds")] public int MaxDurationSeconds { get; set; }
-    [JsonPropertyName("max_height")] public int MaxHeight { get; set; } = 1080;
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "youtube";
+
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("language")]
+    public string Language { get; set; } = string.Empty;
+
+    [JsonPropertyName("target_market")]
+    public string TargetMarket { get; set; } = string.Empty;
+
+    [JsonPropertyName("duration_seconds")]
+    public double? DurationSeconds { get; set; }
 }
 
 public sealed class ClipperJobClip
 {
-    [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
-    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
-    [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
-    [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
-    [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
-    [JsonPropertyName("secondary_frame_seconds")] public double? SecondaryFrameSeconds { get; set; }
-    [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
-    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
-    [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
-    [JsonPropertyName("enable_opening_motion")] public bool? EnableOpeningMotion { get; set; }
-    [JsonPropertyName("enable_cold_open_vo")] public bool? EnableColdOpenVo { get; set; }
-    [JsonPropertyName("opening_motion_duration_seconds")] public double? OpeningMotionDurationSeconds { get; set; }
-    [JsonPropertyName("opening_transition_preset")] public string? OpeningTransitionPreset { get; set; }
-    [JsonPropertyName("preserve_full_frame")] public bool? PreserveFullFrame { get; set; }
-    [JsonPropertyName("flow_use_hero_frame")] public bool? FlowUseHeroFrame { get; set; }
-    [JsonPropertyName("selected")] public bool Selected { get; set; } = true;
-    [JsonPropertyName("hook")] public string Hook { get; set; } = string.Empty;
-    [JsonPropertyName("reason")] public string Reason { get; set; } = string.Empty;
-    [JsonPropertyName("caption")] public string Caption { get; set; } = string.Empty;
-    [JsonPropertyName("hashtags")] public List<string> Hashtags { get; set; } = [];
-    [JsonPropertyName("youtube_title")] public string YouTubeTitle { get; set; } = string.Empty;
-    [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
-    [JsonPropertyName("day")] public string Day { get; set; } = string.Empty;
-    [JsonPropertyName("slot")] public int Slot { get; set; }
-    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
-    [JsonPropertyName("composite")] public CompositeClipBlock? Composite { get; set; }
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_id")]
+    public string SourceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_url")]
+    public string SourceUrl { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_title")]
+    public string SourceTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_duration_seconds")]
+    public double? SourceDurationSeconds { get; set; }
+
+    [JsonPropertyName("start_seconds")]
+    public double StartSeconds { get; set; }
+
+    [JsonPropertyName("end_seconds")]
+    public double EndSeconds { get; set; }
+
+    [JsonPropertyName("hero_frame_seconds")]
+    public double? HeroFrameSeconds { get; set; }
+
+    [JsonPropertyName("secondary_frame_seconds")]
+    public double? SecondaryFrameSeconds { get; set; }
+
+    [JsonPropertyName("thumbnail_hook")]
+    public string ThumbnailHook { get; set; } = string.Empty;
+
+    [JsonPropertyName("thumbnail_font")]
+    public string ThumbnailFont { get; set; } = "Anton";
+
+    [JsonPropertyName("enable_opening_motion")]
+    public bool? EnableOpeningMotion { get; set; }
+
+    [JsonPropertyName("enable_cold_open_vo")]
+    public bool? EnableColdOpenVo { get; set; } = true;
+
+    [JsonPropertyName("opening_motion_duration_seconds")]
+    public double? OpeningMotionDurationSeconds { get; set; } = 3.0;
+
+    [JsonPropertyName("opening_transition_preset")]
+    public string OpeningTransitionPreset { get; set; } = "smoothleft";
+
+    [JsonPropertyName("preserve_full_frame")]
+    public bool? PreserveFullFrame { get; set; }
+
+    [JsonPropertyName("selected")]
+    public bool Selected { get; set; } = true;
+
+    [JsonPropertyName("hook")]
+    public string Hook { get; set; } = string.Empty;
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
+
+    [JsonPropertyName("caption")]
+    public string Caption { get; set; } = string.Empty;
+
+    [JsonPropertyName("hashtags")]
+    public List<string> Hashtags { get; set; } = [];
+
+    [JsonPropertyName("youtube_title")]
+    public string YouTubeTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("youtube_description")]
+    public string YouTubeDescription { get; set; } = string.Empty;
+
+    [JsonPropertyName("target_market")]
+    public string TargetMarket { get; set; } = string.Empty;
+
+    [JsonPropertyName("market_language")]
+    public string MarketLanguage { get; set; } = string.Empty;
+
+    [JsonPropertyName("day")]
+    public string Day { get; set; } = string.Empty;
+
+    [JsonPropertyName("slot")]
+    public int Slot { get; set; }
+
+    [JsonPropertyName("composite")]
+    public ClipCompositeConfig? Composite { get; set; }
 }
 
-public sealed class RenderJobRequest
-{
-    [JsonPropertyName("url")] public string Url { get; set; } = string.Empty;
-    [JsonPropertyName("title")] public string Title { get; set; } = string.Empty;
-    [JsonPropertyName("youtube_title")] public string YouTubeTitle { get; set; } = string.Empty;
-    [JsonPropertyName("youtube_description")] public string YouTubeDescription { get; set; } = string.Empty;
-    [JsonPropertyName("day")] public string Day { get; set; } = string.Empty;
-    [JsonPropertyName("slot")] public int Slot { get; set; }
-    [JsonPropertyName("target_market")] public string TargetMarket { get; set; } = string.Empty;
-    [JsonPropertyName("clip")] public ClipperJobClip Clip { get; set; } = new();
-    [JsonPropertyName("segments")] public List<CondensedSegment> Segments { get; set; } = [];
-    [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
-    [JsonPropertyName("secondary_frame_seconds")] public double? SecondaryFrameSeconds { get; set; }
-    [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }
-    [JsonPropertyName("flow_prompt")] public string? FlowPrompt { get; set; }
-    [JsonPropertyName("thumbnail_font")] public string? ThumbnailFont { get; set; }
-    [JsonPropertyName("enable_opening_motion")] public bool EnableOpeningMotion { get; set; } = true;
-    [JsonPropertyName("enable_cold_open_vo")] public bool EnableColdOpenVo { get; set; } = true;
-    [JsonPropertyName("opening_motion_duration_seconds")] public double OpeningMotionDurationSeconds { get; set; } = 3.0;
-    [JsonPropertyName("opening_transition_preset")] public string OpeningTransitionPreset { get; set; } = "smoothleft";
-    [JsonPropertyName("use_narration")] public bool UseNarration { get; set; }
-    [JsonPropertyName("use_google_flow_intro")] public bool UseGoogleFlowIntro { get; set; }
-    [JsonPropertyName("google_flow_asset_path")] public string? GoogleFlowAssetPath { get; set; }
-    [JsonPropertyName("tts_options")] public TtsOptions TtsOptions { get; set; } = new();
-    [JsonPropertyName("use_subtitles")] public bool UseSubtitles { get; set; } = true;
-    [JsonPropertyName("preserve_source_aspect_ratio")] public bool PreserveSourceAspectRatio { get; set; }
-    [JsonPropertyName("use_four_by_five_content_frame")] public bool UseFourByFiveContentFrame { get; set; }
-    [JsonPropertyName("sequence_ratio")] public string SequenceRatio { get; set; } = "9:16";
-    [JsonPropertyName("content_area_ratio")] public string ContentAreaRatio { get; set; } = "9:16";
-    [JsonPropertyName("caption_style")] public CaptionStyle CaptionStyle { get; set; } = new();
-    [JsonPropertyName("thumbnail_hook_style")] public ThumbnailHookStyle ThumbnailHookStyle { get; set; } = new();
-    [JsonPropertyName("output_folder")] public string OutputFolder { get; set; } = string.Empty;
-    [JsonPropertyName("language")] public string Language { get; set; } = "id";
-    [JsonPropertyName("subtitle_source")] public string SubtitleSource { get; set; } = "auto";
-    [JsonPropertyName("frame_png_path")] public string FramePngPath { get; set; } = string.Empty;
-    [JsonPropertyName("preserve_full_frame")] public bool PreserveFullFrame { get; set; }
-    [JsonPropertyName("performance")] public RenderPerformanceOptions Performance { get; set; } = new();
-    [JsonPropertyName("progress_file")] public string ProgressFile { get; set; } = string.Empty;
-}
-
-public sealed class RenderPerformanceOptions
-{
-    [JsonPropertyName("encoder_mode")] public string EncoderMode { get; set; } = "auto";
-    [JsonPropertyName("parallel_clips")] public int ParallelClips { get; set; } = 0; // 0 = Auto
-    [JsonPropertyName("threads_per_render")] public int ThreadsPerRender { get; set; } = 0; // 0 = All CPU cores
-    [JsonPropertyName("process_priority")] public string ProcessPriority { get; set; } = "above_normal";
-    [JsonPropertyName("cpu_preset")] public string CpuPreset { get; set; } = "ultrafast";
-
-    public int ResolveThreads()
-    {
-        var cores = Math.Max(1, Environment.ProcessorCount);
-        if (ThreadsPerRender < 0)
-            return Math.Max(1, (int)Math.Round(cores * Math.Abs(ThreadsPerRender) / 100.0));
-        return ThreadsPerRender > 0 ? Math.Clamp(ThreadsPerRender, 1, cores) : cores;
-    }
-
-    public int ResolveParallelClips(int totalClips)
-    {
-        if (totalClips <= 1) return 1;
-        var limit = ParallelClips > 0
-            ? Math.Clamp(ParallelClips, 1, 4)
-            : Math.Clamp(Environment.ProcessorCount / 4, 1, 3);
-        return Math.Min(totalClips, limit);
-    }
-
-    public System.Diagnostics.ProcessPriorityClass ResolveProcessPriority() =>
-        (ProcessPriority ?? "above_normal").Trim().ToLowerInvariant() switch
-        {
-            "high" => System.Diagnostics.ProcessPriorityClass.High,
-            "normal" => System.Diagnostics.ProcessPriorityClass.Normal,
-            _ => System.Diagnostics.ProcessPriorityClass.AboveNormal
-        };
-}
-
-public sealed class TtsOptions
-{
-    [JsonPropertyName("provider")] public string Provider { get; set; } = "fish";
-    [JsonPropertyName("voice")] public string Voice { get; set; } = "budi";
-    [JsonPropertyName("rate_percent")] public int RatePercent { get; set; }
-    [JsonPropertyName("volume_percent")] public int VolumePercent { get; set; } = 100;
-    [JsonPropertyName("original_volume_percent")] public int OriginalVolumePercent { get; set; } = 55;
-    [JsonPropertyName("pitch_cents")] public int PitchCents { get; set; }
-}
-
-public sealed record NarrationTrack(string FilePath, double StartSeconds);
+// ==========================================
+// STYLING, TTS & RENDER REQUEST MODELS
+// ==========================================
 
 public sealed class CaptionStyle
 {
@@ -279,14 +441,20 @@ public sealed class CaptionStyle
     public string HighlightColor { get; set; } = "Yellow";
     public string HighlightMode { get; set; } = "color";
     public int Outline { get; set; } = 5;
-    public bool GlowEnabled { get; set; }
-    public bool ShadowEnabled { get; set; }
     public bool HighlightEnabled { get; set; } = true;
+    public bool GlowEnabled { get; set; }
+    public bool ShadowEnabled { get; set; } = true;
     public bool WordByWord { get; set; }
     public int PositionY { get; set; } = 1420;
     public int MaxLines { get; set; } = 2;
     public string TextCase { get; set; } = "sentence";
-    public string AnimationPreset { get; set; } = "karaoke";
+    public string AnimationPreset { get; set; } = "highlight";
+}
+
+public sealed class SubtitleStylePreset
+{
+    public string Name { get; set; } = string.Empty;
+    public CaptionStyle Style { get; set; } = new();
 }
 
 public sealed class ThumbnailHookStyle
@@ -298,7 +466,7 @@ public sealed class ThumbnailHookStyle
     public string FirstLineColor { get; set; } = "#FFFFFF";
     public string SecondLineColor { get; set; } = "#FFF000";
     public string OutlineColor { get; set; } = "#000000";
-    public int OutlineSize { get; set; } = 12;
+    public int OutlineSize { get; set; } = 10;
     public bool ShadowEnabled { get; set; } = true;
     public string ShadowColor { get; set; } = "#000000";
     public int ShadowBlur { get; set; } = 7;
@@ -313,50 +481,124 @@ public sealed class ThumbnailHookStyle
     public string OpeningTransitionPreset { get; set; } = "smoothleft";
 }
 
+public sealed class TtsOptions
+{
+    public string Provider { get; set; } = "fish";
+    public string Voice { get; set; } = "budi";
+    public int RatePercent { get; set; }
+    public int VolumePercent { get; set; } = 100;
+    public int OriginalVolumePercent { get; set; } = 100;
+    public int PitchCents { get; set; }
+}
+
+public sealed class RenderPerformanceOptions
+{
+    public string EncoderMode { get; set; } = "auto";
+    public string CpuPreset { get; set; } = "veryfast";
+    public int MaxParallelClips { get; set; } = 1;
+    public int MaxThreads { get; set; }
+    public string ProcessPriority { get; set; } = "BelowNormal";
+
+    public int ResolveThreads()
+    {
+        if (MaxThreads > 0) return MaxThreads;
+        return Math.Max(2, Environment.ProcessorCount - 1);
+    }
+
+    public int ResolveParallelClips(int totalClips)
+    {
+        if (totalClips <= 1) return 1;
+        if (MaxParallelClips > 0) return Math.Min(totalClips, MaxParallelClips);
+        var cores = Environment.ProcessorCount;
+        var auto = cores >= 12 ? 3 : cores >= 8 ? 2 : 1;
+        return Math.Min(totalClips, auto);
+    }
+
+    public ProcessPriorityClass ResolveProcessPriority() => ProcessPriority switch
+    {
+        "Idle" => ProcessPriorityClass.Idle,
+        "Normal" => ProcessPriorityClass.Normal,
+        _ => ProcessPriorityClass.BelowNormal
+    };
+}
+
+public sealed class RenderJobRequest
+{
+    public string Url { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string YouTubeTitle { get; set; } = string.Empty;
+    public string YouTubeDescription { get; set; } = string.Empty;
+    public string TargetMarket { get; set; } = string.Empty;
+    public string Day { get; set; } = string.Empty;
+    public int Slot { get; set; }
+    public ClipperJobClip Clip { get; set; } = new();
+    public List<KeptSegment> Segments { get; set; } = [];
+    public double? HeroFrameSeconds { get; set; }
+    public string ThumbnailHook { get; set; } = string.Empty;
+    public string ThumbnailFont { get; set; } = "Anton";
+    public bool EnableOpeningMotion { get; set; }
+    public bool EnableColdOpenVo { get; set; } = true;
+    public double OpeningMotionDurationSeconds { get; set; } = 3.0;
+    public string OpeningTransitionPreset { get; set; } = "smoothleft";
+    public bool UseSubtitles { get; set; } = true;
+    public bool UseNarration { get; set; }
+    public TtsOptions TtsOptions { get; set; } = new();
+    public bool PreserveSourceAspectRatio { get; set; }
+    public bool UseFourByFiveContentFrame { get; set; }
+    public string SequenceRatio { get; set; } = "9:16";
+    public string ContentAreaRatio { get; set; } = "9:16";
+    public CaptionStyle CaptionStyle { get; set; } = new();
+    public ThumbnailHookStyle ThumbnailHookStyle { get; set; } = new();
+    public string OutputFolder { get; set; } = string.Empty;
+    public string Language { get; set; } = "id";
+    public string SubtitleSource { get; set; } = "whisper";
+    public string FramePngPath { get; set; } = string.Empty;
+    public bool PreserveFullFrame { get; set; }
+    public RenderPerformanceOptions Performance { get; set; } = new();
+    public string ProgressFile { get; set; } = string.Empty;
+}
+
+// ==========================================
+// SETTINGS & YOUTUBE UPLOAD QUEUE MODELS
+// ==========================================
+
 public sealed class AppSettings
 {
     public string OutputFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clipper98");
-    public string SubtitleSource { get; set; } = "auto";
-    public bool UseShortClipSubtitles { get; set; } = true;
-    public List<SubtitleStylePreset> SubtitlePresets { get; set; } = [];
-    public string FramePngPath { get; set; } = string.Empty;
-    public bool UseNarration { get; set; }
+    public bool NightMode { get; set; } = true;
     public string TtsProvider { get; set; } = "fish";
     public string TtsVoice { get; set; } = "budi";
     public string FishApiKey { get; set; } = string.Empty;
+    public bool UseNarration { get; set; }
     public int TtsRatePercent { get; set; }
     public int TtsVolumePercent { get; set; } = 100;
-    public int OriginalVolumePercent { get; set; } = 55;
+    public int OriginalVolumePercent { get; set; } = 100;
     public int TtsPitchCents { get; set; }
-    public bool NightMode { get; set; }
-    public string SequenceRatio { get; set; } = "9:16";
-    public string ContentAreaRatio { get; set; } = "9:16";
-    public string RenderPerformance { get; set; } = "gpu_auto";
-    public bool EnableOpeningMotion { get; set; }
-    public bool EnableColdOpenVo { get; set; } = true;
-    public double OpeningMotionDurationSeconds { get; set; } = 2.0;
-    public string OpeningTransitionPreset { get; set; } = "fade";
+    public bool UseShortClipSubtitles { get; set; } = true;
+    public bool UseCondensedSubtitles { get; set; } = true;
+    public bool SmartCropEnabled { get; set; } = true;
     public string SubtitleLanguage { get; set; } = "id";
     public string SelectedSubtitlePreset { get; set; } = "builtin:0";
     public CaptionStyle? SavedCaptionStyle { get; set; }
-    public bool UseCondensedSubtitles { get; set; }
-    public bool SmartCropEnabled { get; set; } = true;
-    public bool UseGoogleFlowIntro { get; set; }
-    public string GoogleFlowAssetPath { get; set; } = string.Empty;
-    public bool AutoWatchDownloads { get; set; } = true;
+    public List<SubtitleStylePreset> SubtitlePresets { get; set; } = [];
+    public ThumbnailHookStyle ThumbnailHookStyle { get; set; } = new();
     public string ThumbnailFontName { get; set; } = "Anton";
-    public ThumbnailHookStyle? ThumbnailHookStyle { get; set; }
+    public bool EnableOpeningMotion { get; set; }
+    public bool EnableColdOpenVo { get; set; } = true;
+    public string FramePngPath { get; set; } = string.Empty;
+    public string SequenceRatio { get; set; } = "9:16";
+    public string ContentAreaRatio { get; set; } = "9:16";
+    public RenderPerformanceOptions Performance { get; set; } = new();
     public string YouTubeClientSecretsJson { get; set; } = string.Empty;
     public string LastYouTubeChannelTitle { get; set; } = string.Empty;
-    public List<YouTubeUploadItem> YouTubeUploadQueue { get; set; } = [];
     public DateTimeOffset? LastUploadedPublishAt { get; set; }
     public string LastUploadedVideoId { get; set; } = string.Empty;
     public List<string> CustomWeekdaySlots { get; set; } = [];
     public List<string> CustomWeekendSlots { get; set; } = [];
-    public List<string> CustomUsPublishSlots { get; set; } = [];
-    public List<string> CustomIdPublishSlots { get; set; } = [];
+    public List<string> CustomUsPublishSlots { get; set; } = ["02:00", "07:00", "21:00"];
+    public List<string> CustomIdPublishSlots { get; set; } = ["11:30", "16:30", "19:00"];
     public int AdditionalSlotIntervalHours { get; set; } = 3;
-    public RenderPerformanceOptions Performance { get; set; } = new();
+    public List<YouTubeUploadItem> YouTubeUploadQueue { get; set; } = [];
 }
 
 public sealed class YouTubeUploadItem : INotifyPropertyChanged
@@ -366,10 +608,37 @@ public sealed class YouTubeUploadItem : INotifyPropertyChanged
     private string _description = string.Empty;
     private DateTimeOffset? _publishAt;
     private string _uploadStatus = "Queued";
+    private string _youTubeVideoId = string.Empty;
+    private int _queueNumber;
+
+    public int QueueNumber
+    {
+        get => _queueNumber;
+        set { if (_queueNumber != value) { _queueNumber = value; OnPropertyChanged(); } }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { if (_isSelected == value) return; _isSelected = value; OnPropertyChanged(); }
+    }
 
     public string FilePath { get; set; } = string.Empty;
     public string ClipName { get; set; } = string.Empty;
-    public string YouTubeVideoId { get; set; } = string.Empty;
+    public string FileName => string.IsNullOrWhiteSpace(FilePath) ? ClipName : Path.GetFileName(FilePath);
+
+    public string Title
+    {
+        get => _title;
+        set { if (_title != value) { _title = value; OnPropertyChanged(); } }
+    }
+
+    public string Description
+    {
+        get => _description;
+        set { if (_description != value) { _description = value; OnPropertyChanged(); } }
+    }
+
     public string OriginalTitle { get; set; } = string.Empty;
     public string OriginalDescription { get; set; } = string.Empty;
     public bool HasEmbeddedMetadata { get; set; }
@@ -378,163 +647,82 @@ public sealed class YouTubeUploadItem : INotifyPropertyChanged
     public string TargetMarket { get; set; } = string.Empty;
     public string MarketLanguage { get; set; } = string.Empty;
 
-    [JsonIgnore]
-    public string CategoryDisplay => PublishSlot > 0 && !string.IsNullOrWhiteSpace(PublishDay)
-        ? $"{PublishDay}_Slot_{PublishSlot}"
-        : string.Empty;
-
-    public bool IsSelected
-    {
-        get => _isSelected;
-        set => SetField(ref _isSelected, value);
-    }
-
-    public string Title
-    {
-        get => _title;
-        set => SetField(ref _title, value);
-    }
-
-    public string Description
-    {
-        get => _description;
-        set => SetField(ref _description, value);
-    }
-
     public DateTimeOffset? PublishAt
     {
         get => _publishAt;
         set
         {
-            if (SetField(ref _publishAt, value))
+            if (_publishAt != value)
+            {
+                _publishAt = value;
+                OnPropertyChanged();
                 OnPropertyChanged(nameof(PublishAtDisplay));
+            }
         }
     }
+
+    public string PublishAtDisplay
+    {
+        get
+        {
+            if (PublishAt is not { } dt) return "Unscheduled";
+            TimeZoneInfo zone;
+            try { zone = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time"); }
+            catch { zone = TimeZoneInfo.Local; }
+            var wib = TimeZoneInfo.ConvertTime(dt, zone);
+            return $"{wib:yyyy-MM-dd HH:mm} WIB";
+        }
+    }
+
+    public string CategoryDisplay => string.IsNullOrWhiteSpace(PublishDay) || PublishSlot <= 0
+        ? (string.IsNullOrWhiteSpace(TargetMarket) ? "-" : TargetMarket)
+        : $"{TargetMarket} · {PublishDay} #{PublishSlot}";
 
     public string UploadStatus
     {
         get => _uploadStatus;
-        set => SetField(ref _uploadStatus, value);
+        set { if (_uploadStatus != value) { _uploadStatus = value; OnPropertyChanged(); } }
     }
 
-    [JsonIgnore]
-    public string FileName => Path.GetFileName(FilePath);
-
-    [JsonIgnore]
-    public int QueueNumber { get; set; }
-
-    [JsonIgnore]
-    public string PublishAtDisplay => PublishAt is { } publishAt
-        ? $"{publishAt.ToOffset(TimeSpan.FromHours(7)).ToString("ddd, MMM d · HH:mm", CultureInfo.GetCultureInfo("id-ID"))} WIB"
-        : "Not scheduled";
-
-    [JsonIgnore]
-    public string FileState => File.Exists(FilePath) ? "Found" : "Missing";
+    public string YouTubeVideoId
+    {
+        get => _youTubeVideoId;
+        set { if (_youTubeVideoId != value) { _youTubeVideoId = value; OnPropertyChanged(); } }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
 
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+public enum ProgressKind
+{
+    Stage,
+    Download
+}
+
+public sealed class JobProgress
+{
+    public ProgressKind Kind { get; set; } = ProgressKind.Stage;
+    public string Message { get; set; } = string.Empty;
+    public double? Percent { get; set; }
+    public string? Size { get; set; }
+    public string? Speed { get; set; }
+    public string? Eta { get; set; }
+
+    public static JobProgress Stage(string message) => new()
     {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(propertyName);
-        return true;
-    }
+        Kind = ProgressKind.Stage,
+        Message = message
+    };
 
-    private void OnPropertyChanged(string? propertyName) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-}
-
-public sealed class SubtitleStylePreset
-{
-    public string Name { get; set; } = string.Empty;
-    public CaptionStyle Style { get; set; } = new();
-    public ThumbnailHookStyle? ThumbnailHookStyle { get; set; }
-}
-
-public sealed class ScanResult
-{
-    public string Title { get; init; } = string.Empty;
-    public double Duration { get; init; }
-    public string TranscriptSource { get; init; } = string.Empty;
-}
-
-public enum ProgressKind { Stage, Download }
-
-/// <summary>Laporan progres dari backend ke UI. Stage = pesan tahap (masuk log); Download = angka unduhan (hanya status bar).</summary>
-public sealed record JobProgress(
-    ProgressKind Kind,
-    string Message,
-    double? Percent = null,
-    string? Speed = null,
-    string? Eta = null,
-    string? Size = null)
-{
-    public static JobProgress Stage(string message) => new(ProgressKind.Stage, message);
-}
-
-public sealed class CompositeDefaultsConfig
-{
-    [JsonPropertyName("canvas")] public CompositeCanvasConfig Canvas { get; set; } = new();
-    [JsonPropertyName("voice_profile")] public CompositeVoiceProfile VoiceProfile { get; set; } = new();
-}
-
-public sealed class CompositeClipBlock
-{
-    [JsonPropertyName("segments")] public List<CompositeSegment> Segments { get; set; } = [];
-}
-
-public sealed class CompositeJobManifest
-{
-    [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; } = 1;
-    [JsonPropertyName("mode")] public string Mode { get; set; } = "composite_vo_timeline";
-    [JsonPropertyName("canvas")] public CompositeCanvasConfig Canvas { get; set; } = new();
-    [JsonPropertyName("voice_profile")] public CompositeVoiceProfile VoiceProfile { get; set; } = new();
-    [JsonPropertyName("jobs")] public List<CompositeClipJob> Jobs { get; set; } = [];
-}
-
-public sealed class CompositeCanvasConfig
-{
-    [JsonPropertyName("width")] public int Width { get; set; } = 1080;
-    [JsonPropertyName("height")] public int Height { get; set; } = 1920;
-    [JsonPropertyName("fps")] public int Fps { get; set; } = 30;
-    [JsonPropertyName("bg_blur_sigma")] public double BgBlurSigma { get; set; } = 30;
-    [JsonPropertyName("bg_brightness")] public double BgBrightness { get; set; } = -0.18;
-}
-
-public sealed class CompositeVoiceProfile
-{
-    [JsonPropertyName("engine")] public string Engine { get; set; } = "edge-tts";
-    [JsonPropertyName("voice_id")] public string VoiceId { get; set; } = "en-US-GuyNeural";
-    [JsonPropertyName("rate")] public string Rate { get; set; } = "+5%";
-}
-
-public sealed class CompositeClipJob
-{
-    [JsonPropertyName("clip_id")] public string ClipId { get; set; } = string.Empty;
-    [JsonPropertyName("primary_source_id")] public string PrimarySourceId { get; set; } = string.Empty;
-    [JsonPropertyName("segments")] public List<CompositeSegment> Segments { get; set; } = [];
-}
-
-public sealed class CompositeSegment
-{
-    [JsonPropertyName("seg_id")] public int SegId { get; set; }
-    [JsonPropertyName("role")] public string Role { get; set; } = "body";
-    [JsonPropertyName("vo_text")] public string VoText { get; set; } = string.Empty;
-    [JsonPropertyName("pattern")] public string Pattern { get; set; } = "center_hero";
-    [JsonPropertyName("visual_cue")] public string? VisualCue { get; set; }
-    [JsonPropertyName("anchor")] public CompositeClipRef Anchor { get; set; } = new();
-    [JsonPropertyName("overlay")] public CompositeClipRef? Overlay { get; set; }
-    [JsonPropertyName("badge_text")] public string? BadgeText { get; set; }
-    [JsonPropertyName("transition_in")] public string TransitionIn { get; set; } = "hard_cut";
-    [JsonPropertyName("sfx")] public string? Sfx { get; set; }
-}
-
-public sealed class CompositeClipRef
-{
-    [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
-    [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
-    [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
-    [JsonPropertyName("scale")] public double Scale { get; set; } = 1.0;
-    [JsonPropertyName("role")] public string? Role { get; set; }
+    public static JobProgress Download(string message, double? percent = null, string? size = null, string? speed = null, string? eta = null) => new()
+    {
+        Kind = ProgressKind.Download,
+        Message = message,
+        Percent = percent,
+        Size = size,
+        Speed = speed,
+        Eta = eta
+    };
 }

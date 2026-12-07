@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace Clipper98;
@@ -17,7 +18,7 @@ public sealed class ClipPipeline
         string outputFolder, string language, string subtitleSource, string framePngPath,
         bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
-        bool useGoogleFlowIntro = false, string? googleFlowAssetPath = null, RenderPerformanceOptions? performance = null,
+        RenderPerformanceOptions? performance = null,
         string sequenceRatio = "9:16", string contentAreaRatio = "9:16",
         string metadataTitle = "", string metadataDescription = "", string metadataDay = "", int metadataSlot = 0,
         string metadataMarket = "", string metadataLanguage = "")
@@ -203,18 +204,6 @@ public sealed class ClipPipeline
             ? "Preserving the source aspect ratio..."
             : "Rendering 9:16 video..."));
 
-        var thumbnailPath = Path.ChangeExtension(output, ".jpg");
-        var heroSec = clip.HeroFrameSeconds ?? clip.Start;
-        var relativeHero = ThumbnailComposer.CalculateRelativeHeroTime(clip, heroSec);
-        var hookText = !string.IsNullOrWhiteSpace(clip.ThumbnailHook)
-            ? clip.ThumbnailHook
-            : (!string.IsNullOrWhiteSpace(clip.Hook) ? clip.Hook : "KLIP TERBAIK");
-
-        var openingDuration = clip.OpeningMotionDurationSeconds > 0 ? clip.OpeningMotionDurationSeconds : 3.0;
-        var transitionPreset = !string.IsNullOrWhiteSpace(clip.OpeningTransitionPreset)
-            ? clip.OpeningTransitionPreset
-            : thumbnailStyle.OpeningTransitionPreset;
-
         try
         {
             await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
@@ -227,12 +216,12 @@ public sealed class ClipPipeline
         }
         catch
         {
-            TryDeleteFile(output); // jangan tinggalkan mp4 setengah jadi
+            TryDeleteFile(output);
             throw;
         }
 
         activeLock.Dispose();
-        TryDeleteFolder(job); // hanya folder kerja milik job ini, hanya bila sukses
+        TryDeleteFolder(job);
         return output;
     }
 
@@ -369,6 +358,7 @@ public sealed class ClipPipeline
             TryDeleteFolder(job);
         }
     }
+
     private async Task<SmartCropAnalysis> AnalyzeFramingCachedAsync(
         string source, string job, CancellationToken ct, int cropHeight)
     {
@@ -381,7 +371,7 @@ public sealed class ClipPipeline
     }
 
     private async Task<string> DownloadAndJoinSegmentsAsync(
-        string url, IReadOnlyList<CondensedSegment> segments, string job,
+        string url, IReadOnlyList<KeptSegment> segments, string job,
         IProgress<JobProgress> progress, CancellationToken ct)
     {
         var joinedCachePath = _cache.GetJoinedSegmentsPath(url, segments);
@@ -406,10 +396,14 @@ public sealed class ClipPipeline
             progress.Report(JobProgress.Stage($"Downloading segment {i + 1}/{segments.Count} ({segment.TimeRange})..."));
             var path = Path.Combine(job, $"part-{i + 1:000}.mp4");
             await _ytDlp.DownloadSectionAsync(url, segment.StartSeconds, segment.EndSeconds,
-                path, job, p => progress.Report(p with
+                path, job, p => progress.Report(new JobProgress
                 {
+                    Kind = p.Kind,
                     Message = $"Downloading segment {i + 1}/{segments.Count}",
-                    Percent = p.Percent is { } percent ? (i + percent / 100d) / segments.Count * 100 : null
+                    Percent = p.Percent is { } percent ? (i + percent / 100d) / segments.Count * 100 : null,
+                    Size = p.Size,
+                    Speed = p.Speed,
+                    Eta = p.Eta
                 }), ct);
             try
             {
@@ -452,7 +446,6 @@ public sealed class ClipPipeline
         return joined;
     }
 
-    /// <summary>Nama unik per video + klip + rentang waktu, supaya scan video lain tidak menimpa hasil sebelumnya.</summary>
     internal static string BuildFileName(string title, ClipCandidate clip)
     {
         var invalid = Path.GetInvalidFileNameChars();
@@ -462,176 +455,6 @@ public sealed class ClipPipeline
         if (slug.Length == 0) slug = "video";
         var prefix = clip.KeptSegments.Count > 0 ? "ringkas_" : string.Empty;
         return $"{slug}_{prefix}{clip.Name}_{TimeSpan.FromSeconds(clip.Start):hhmmss}-{TimeSpan.FromSeconds(clip.End):hhmmss}";
-    }
-
-    private async Task PrependGoogleFlowIntroAsync(
-        string outputPath,
-        string assetPath,
-        string? spokenHookText,
-        bool enableVo,
-        TtsOptions ttsOptions,
-        string job,
-        RenderPerformanceOptions perf,
-        IProgress<JobProgress> progress,
-        CancellationToken ct)
-    {
-        var ffmpeg = ProcessRunner.FindTool("ffmpeg")
-            ?? throw new FileNotFoundException("ffmpeg.exe tidak ditemukan untuk merender intro Google Flow.");
-        var ext = Path.GetExtension(assetPath).ToLowerInvariant();
-        var isImage = ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
-        var introPath = Path.Combine(job, "google_flow_intro.mp4");
-        var renderThreads = perf.ResolveThreads().ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-        string? voPath = null;
-        double? voDuration = null;
-        if (enableVo && !string.IsNullOrWhiteSpace(spokenHookText))
-        {
-            try
-            {
-                progress.Report(JobProgress.Stage("Membuat VO Text Hook untuk intro Google Flow..."));
-                voPath = await _tts.GenerateAsync(spokenHookText.Trim(), ttsOptions, progress, ct);
-                var voInfo = await MediaProbe.ProbeAsync(voPath, ct);
-                voDuration = voInfo.DurationSeconds;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                progress.Report(JobProgress.Stage($"VO intro dilewati ({ex.Message}); lanjut tanpa VO."));
-                voPath = null;
-            }
-        }
-
-        var voVol = Math.Clamp(ttsOptions.VolumePercent, 0, 200) / 100.0;
-        var origVol = Math.Clamp(ttsOptions.OriginalVolumePercent, 0, 200) / 100.0;
-        var voVolStr = voVol.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-        var origVolStr = origVol.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-
-        var mainProbe = await MediaProbe.ProbeAsync(outputPath, ct);
-        var targetFps = mainProbe.FrameRate is > 0 ? Math.Min(60.0, mainProbe.FrameRate.Value) : 30.0;
-        var fpsStr = targetFps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-
-        if (isImage)
-        {
-            var introDuration = voDuration is > 0.2 ? Math.Max(1.5, voDuration.Value + 0.35) : 2.5;
-            var frames = Math.Max(45, (int)Math.Ceiling(introDuration * targetFps));
-            var durStr = introDuration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-
-            var baseArgs = new List<string> { "-y", "-threads", renderThreads, "-loop", "1", "-i", assetPath };
-            if (voPath is not null)
-                baseArgs.AddRange(["-i", voPath]);
-            else
-                baseArgs.AddRange(["-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
-
-            baseArgs.AddRange([
-                "-vf", $"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=w='trunc(1080*(1+0.08*min(t/{durStr},1))/2)*2':h='trunc(1920*(1+0.08*min(t/{durStr},1))/2)*2':eval=frame:flags=bicubic,crop=1080:1920,setsar=1,format=yuv420p",
-                "-af", voPath is not null ? $"aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={voVolStr},apad=whole_dur={durStr},atrim=0:{durStr}" : $"aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{durStr}",
-                "-t", durStr
-            ]);
-            var tailArgs = new List<string>
-            {
-                "-r", fpsStr, "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
-                introPath
-            };
-
-            progress.Report(JobProgress.Stage($"Merender intro foto{(voPath is not null ? " + VO" : string.Empty)} ({durStr}s)..."));
-            var introRes = await FfmpegEncoderHelper.RunWithFallbackAsync(ffmpeg, baseArgs, tailArgs, introPath, job, perf, null, ct);
-            if (introRes.ExitCode != 0 || !File.Exists(introPath) || new FileInfo(introPath).Length < 10_000)
-                throw new InvalidOperationException("Gagal merender intro Google Flow. " + introRes.Tail());
-        }
-        else
-        {
-            progress.Report(JobProgress.Stage($"Memproses video intro Google Flow{(voPath is not null ? " + VO" : string.Empty)}..."));
-            var assetProbe = await MediaProbe.ProbeAsync(assetPath, ct);
-            var baseArgs = new List<string> { "-y", "-threads", renderThreads, "-i", assetPath };
-            string audioGraph;
-            if (voPath is not null)
-            {
-                baseArgs.AddRange(["-i", voPath]);
-                if (assetProbe.HasAudio)
-                {
-                    audioGraph = $"[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={origVolStr}[aorig];" +
-                                 $"[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={voVolStr},apad[avo];" +
-                                 "[aorig][avo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]";
-                }
-                else
-                {
-                    audioGraph = $"[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,volume={voVolStr},apad[aout]";
-                }
-            }
-            else if (assetProbe.HasAudio)
-            {
-                audioGraph = "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo[aout]";
-            }
-            else
-            {
-                baseArgs.AddRange(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
-                audioGraph = "[1:a]aformat=sample_rates=48000:channel_layouts=stereo[aout]";
-            }
-
-            var filterComplex = $"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[vout];{audioGraph}";
-            baseArgs.AddRange([
-                "-filter_complex_threads", renderThreads,
-                "-filter_complex", filterComplex,
-                "-map", "[vout]", "-map", "[aout]",
-                "-shortest"
-            ]);
-            var tailArgs = new List<string>
-            {
-                "-r", fpsStr, "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
-                introPath
-            };
-            var introRes = await FfmpegEncoderHelper.RunWithFallbackAsync(ffmpeg, baseArgs, tailArgs, introPath, job, perf, null, ct);
-            if (introRes.ExitCode != 0 || !File.Exists(introPath) || new FileInfo(introPath).Length < 10_000)
-                throw new InvalidOperationException("Gagal memproses video intro Google Flow. " + introRes.Tail());
-        }
-
-        var mergedPath = Path.Combine(job, "merged_with_intro.mp4");
-        progress.Report(JobProgress.Stage("Menggabungkan intro Google Flow dengan klip utama..."));
-        var concatBaseArgs = new List<string> { "-y", "-threads", renderThreads, "-i", introPath, "-i", outputPath };
-        string concatFilter;
-        if (!mainProbe.HasAudio)
-        {
-            var mainDurStr = Math.Max(0.5, mainProbe.DurationSeconds ?? 5.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-            concatBaseArgs.AddRange(["-f", "lavfi", "-t", mainDurStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]);
-            concatFilter =
-                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0];" +
-                "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1];" +
-                "[2:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
-                "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]";
-        }
-        else
-        {
-            concatFilter =
-                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0];" +
-                "[0:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
-                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1];" +
-                "[1:a]aresample=async=1:first_pts=0,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
-                "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]";
-        }
-        concatBaseArgs.AddRange([
-            "-filter_complex_threads", renderThreads,
-            "-filter_complex", concatFilter,
-            "-map", "[v]", "-map", "[a]"
-        ]);
-        var concatTailArgs = new List<string>
-        {
-            "-r", fpsStr, "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "320k",
-            "-movflags", "+faststart",
-            mergedPath
-        };
-        var concatRes = await FfmpegEncoderHelper.RunWithFallbackAsync(ffmpeg, concatBaseArgs, concatTailArgs, mergedPath, job, perf, progress, ct);
-        if (concatRes.ExitCode != 0 || !File.Exists(mergedPath) || new FileInfo(mergedPath).Length < 10_000)
-            throw new InvalidOperationException("Gagal menggabungkan intro Google Flow. " + concatRes.Tail());
-
-        File.Move(mergedPath, outputPath, overwrite: true);
-        progress.Report(JobProgress.Stage("Intro Google Flow berhasil digabungkan ke video."));
     }
 
     private static void TryDeleteFile(string path)
