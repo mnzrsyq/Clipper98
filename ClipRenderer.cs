@@ -90,12 +90,12 @@ public sealed class ClipRenderer
                 {
                     var enable = string.Join("+", intervals.Select(segment =>
                         $"between(t,{F(segment.Start)},{F(segment.End)})"));
-                    graph.Add("[rate30]split=3[cropin][widebg][widefg]");
-                    graph.Add($"[cropin]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[cropbase]");
-                    graph.Add($"[widebg]scale={bgW}:{bgH}:force_original_aspect_ratio=increase:flags=bilinear,crop={bgW}:{bgH},gblur=sigma=18,scale={seqW}:{seqH}:flags=bilinear,format=yuv420p[blurred]");
-                    graph.Add($"[widefg]scale={seqW}:{seqH}:force_original_aspect_ratio=decrease[fit]");
-                    graph.Add($"[cropbase][blurred]overlay=0:0:enable='{enable}'[gapbg]");
-                    graph.Add($"[gapbg][fit]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[base]");
+                    graph.Add("[rate30]split=3[bgsrc][cropin][fitin]");
+                    graph.Add($"[bgsrc]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH},boxblur=40:5,eq=brightness=-0.35,format=yuv420p[blurredbg]");
+                    graph.Add($"[cropin]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[cropped]");
+                    graph.Add($"[fitin]scale={seqW}:{seqH}:force_original_aspect_ratio=decrease[fit]");
+                    graph.Add("[blurredbg][fit]overlay=(W-w)/2:(H-h)/2[fallbackview]");
+                    graph.Add($"[cropped][fallbackview]overlay=0:0:enable='{enable}'[base]");
                 }
             }
             else
@@ -103,7 +103,7 @@ public sealed class ClipRenderer
                 graph.Add(intervals.Count > 0
                     ? "[rate30]split=3[bgsrc][cropin][fitin]"
                     : "[rate30]split=2[bgsrc][cropin]");
-                graph.Add($"[bgsrc]scale={bgW}:{bgH}:force_original_aspect_ratio=increase:flags=bilinear,crop={bgW}:{bgH},gblur=sigma=18,scale={seqW}:{seqH}:flags=bilinear,format=yuv420p[blurredbg]");
+                graph.Add($"[bgsrc]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH},boxblur=40:5,eq=brightness=-0.35,format=yuv420p[blurredbg]");
                 graph.Add($"[cropin]scale={contentW}:{contentH}:force_original_aspect_ratio=increase,crop={contentW}:{contentH}:x='{x}':y='(ih-oh)/2'[content]");
                 graph.Add("[blurredbg][content]overlay=(W-w)/2:(H-h)/2[base]");
 

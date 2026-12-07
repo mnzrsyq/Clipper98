@@ -84,7 +84,13 @@ public sealed class ClipCandidate : INotifyPropertyChanged
     public string FlowPrompt { get; set; } = string.Empty;
     public bool FlowUseHeroFrame { get; set; }
 
-    public string TimeRange => $"{FormatTime(Start)} - {FormatTime(End)}";
+    public double DisplayDurationSeconds => KeptSegments.Count > 0
+        ? KeptSegments.Sum(segment => Math.Max(0, segment.EndSeconds - segment.StartSeconds))
+        : Math.Max(0, End - Start);
+
+    public string TimeRange => KeptSegments.Count > 0
+        ? $"{KeptSegments.Count} segments · {TimeSpan.FromSeconds(DisplayDurationSeconds):mm\\:ss}"
+        : $"{FormatTime(Start)} - {FormatTime(End)}";
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(YouTubeTitle)
         ? (string.IsNullOrWhiteSpace(Hook) ? Name : Hook)
@@ -114,6 +120,9 @@ public class KeptSegment
 
     [JsonPropertyName("end_seconds")]
     public double EndSeconds { get; set; }
+
+    [JsonPropertyName("keep_segments")]
+    public List<KeptSegment> KeepSegments { get; set; } = [];
 
     [JsonPropertyName("reason")]
     public string Reason { get; set; } = string.Empty;
@@ -234,6 +243,9 @@ public sealed class CompositeSourceRef
 
     [JsonPropertyName("end_seconds")]
     public double EndSeconds { get; set; }
+
+    [JsonPropertyName("keep_segments")]
+    public List<KeptSegment> KeepSegments { get; set; } = [];
 }
 
 // ==========================================
@@ -370,6 +382,9 @@ public sealed class ClipperJobClip
 
     [JsonPropertyName("end_seconds")]
     public double EndSeconds { get; set; }
+
+    [JsonPropertyName("keep_segments")]
+    public List<KeptSegment> KeepSegments { get; set; } = [];
 
     [JsonPropertyName("hero_frame_seconds")]
     public double? HeroFrameSeconds { get; set; }

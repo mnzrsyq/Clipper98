@@ -426,7 +426,14 @@ public sealed class ClipPipeline
         var joined = Path.Combine(job, "video-ringkas-source.mp4");
         progress.Report(JobProgress.Stage($"Joining {segments.Count} segments in source order without changing playback speed..."));
         var result = await ProcessRunner.RunAsync(ProcessRunner.RequireTool("ffmpeg"),
-            ["-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", joined],
+            [
+                "-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", concatList,
+                "-vf", "fps=60,format=yuv420p",
+                "-af", "aresample=48000,aformat=channel_layouts=stereo",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-c:a", "aac", "-b:a", "192k",
+                "-movflags", "+faststart", joined
+            ],
             job, line =>
             {
                 if (!string.IsNullOrWhiteSpace(line)) progress.Report(JobProgress.Stage(line.Trim()));

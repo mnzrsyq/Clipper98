@@ -55,18 +55,19 @@ public sealed class CompositeVideoCompiler
                 {
                     var effectiveTts = ResolveEffectiveTts(ttsOptions, manifest.VoiceProfile);
                     var generatedPath = await ttsService.GenerateAsync(seg.VoiceOver.Trim(), effectiveTts, new Progress<JobProgress>(), ct);
-                    if (File.Exists(generatedPath) && new FileInfo(generatedPath).Length > 100)
-                    {
-                        voWavPath = generatedPath;
-                        voDuration = (await MediaProbe.ProbeAsync(generatedPath, ct)).DurationSeconds;
-                    }
+                    if (!File.Exists(generatedPath) || new FileInfo(generatedPath).Length <= 1024)
+                        throw new InvalidOperationException($"[{job.ClipId}] Error: Output audio TTS tidak valid atau kosong ({generatedPath}).");
+                    voWavPath = generatedPath;
+                    voDuration = (await MediaProbe.ProbeAsync(generatedPath, ct)).DurationSeconds;
                 }
 
-                // Tentukan durasi segmen: ikuti VO jika lebih panjang dari durasi default, atau minimal 1.2s
+                // Tentukan durasi segmen: ikuti VO jika lebih panjang dari durasi default, atau minimal 1.2s (maks 3.0s untuk cold_opening)
                 var baseDuration = Math.Max(0.8, seg.DurationSeconds > 0 ? seg.DurationSeconds : (seg.Anchor.EndSeconds - seg.Anchor.StartSeconds));
                 var segDuration = voDuration is > 0
                     ? Math.Max(baseDuration, Math.Min(4.5, voDuration.Value + 0.15))
                     : baseDuration;
+                if (segIndex == 0)
+                    segDuration = Math.Min(3.0, segDuration);
 
                 var segOutPath = Path.Combine(workDir, $"seg_{segIndex:00}.mp4");
                 await RenderSingleCompositeSegmentAsync(
@@ -158,8 +159,8 @@ public sealed class CompositeVideoCompiler
         string outputPath,
         CancellationToken ct)
     {
-        var anchorPath = ResolveSourcePath(seg.Anchor.SourceId, sourcePaths);
-        var anchorOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Anchor.SourceId, out var aOff) ? aOff : 0.0;
+        if (!TryResolveSourceRange(seg.Anchor.SourceId, seg.Anchor.StartSeconds, seg.Anchor.EndSeconds, sourcePaths, sourceOffsets, out var anchorPath, out var anchorOffset))
+            anchorPath = ResolveSourcePath(seg.Anchor.SourceId, sourcePaths);
         var anchorStart = Math.Max(0, seg.Anchor.StartSeconds - anchorOffset);
 
         var durStr = duration.ToString("0.###", Inv);
@@ -179,8 +180,8 @@ public sealed class CompositeVideoCompiler
         var overlayInputIndex = -1;
         if (hasOverlay && seg.Overlay is not null)
         {
-            var ovPath = ResolveSourcePath(seg.Overlay.SourceId, sourcePaths);
-            var ovOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Overlay.SourceId, out var oOff) ? oOff : 0.0;
+            if (!TryResolveSourceRange(seg.Overlay.SourceId, seg.Overlay.StartSeconds, seg.Overlay.EndSeconds, sourcePaths, sourceOffsets, out var ovPath, out var ovOffset))
+                ovPath = ResolveSourcePath(seg.Overlay.SourceId, sourcePaths);
             var ovStart = Math.Max(0, seg.Overlay.StartSeconds - ovOffset);
             args.AddRange(["-ss", ovStart.ToString("0.###", Inv), "-t", durStr, "-i", ovPath]);
             overlayInputIndex = nextInputIndex++;
@@ -258,7 +259,7 @@ public sealed class CompositeVideoCompiler
             var voVol = Math.Clamp(ttsOptions.VolumePercent, 0, 150) / 100.0;
             var voVolStr = voVol.ToString("0.###", Inv);
             filter.Append($"[{voInputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,volume={voVolStr}[a_vo];");
-            filter.Append("[a_orig][a_vo]amix=inputs=2:duration=first:dropout_transition=0,apad[a_mix];");
+            filter.Append("[a_orig][a_vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,apad[a_mix];");
             filter.Append($"[a_mix]atrim=0:{durStr}[aout]");
         }
         else
@@ -283,6 +284,44 @@ public sealed class CompositeVideoCompiler
         var res = await ProcessRunner.RunAsync(ffmpeg, args, workDir, null, ct);
         if (res.ExitCode != 0)
             throw new InvalidOperationException($"FFmpeg composite error ({layout}): {res.Tail(10)}");
+    }
+
+    private static bool TryResolveSourceRange(
+        string sourceId,
+        double startSeconds,
+        double endSeconds,
+        IReadOnlyDictionary<string, string> sourcePaths,
+        IReadOnlyDictionary<string, double>? sourceOffsets,
+        out string path,
+        out double offset)
+    {
+        var prefix = sourceId + "@";
+        foreach (var kvp in sourcePaths)
+        {
+            if (!kvp.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var span = kvp.Key.AsSpan(prefix.Length);
+            var dashIdx = span.IndexOf('-');
+            if (dashIdx <= 0) continue;
+            if (double.TryParse(span[..dashIdx], NumberStyles.Float, CultureInfo.InvariantCulture, out var dlStart)
+                && double.TryParse(span[(dashIdx + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var dlEnd)
+                && startSeconds >= dlStart - 0.5 && endSeconds <= dlEnd + 0.5)
+            {
+                path = kvp.Value;
+                offset = sourceOffsets is not null && sourceOffsets.TryGetValue(kvp.Key, out var o) ? o : dlStart;
+                return true;
+            }
+        }
+
+        if (sourcePaths.TryGetValue(sourceId, out var fallbackPath))
+        {
+            path = fallbackPath;
+            offset = sourceOffsets is not null && sourceOffsets.TryGetValue(sourceId, out var o) ? o : 0.0;
+            return true;
+        }
+
+        path = string.Empty;
+        offset = 0.0;
+        return false;
     }
 
     private static string ResolveSourcePath(string sourceId, IReadOnlyDictionary<string, string> sourcePaths)

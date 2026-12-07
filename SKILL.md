@@ -9,6 +9,15 @@ description: Memilih beberapa momen pendek mandiri dari video YouTube dan menyus
 
 Saat pengguna memberikan URL YouTube melalui prompt Clipper, pilih beberapa momen mandiri untuk Shorts, Reels, atau TikTok. Hasil skill ini hanya manifest kandidat untuk diimpor ke aplikasi Clipper 98. Aplikasi lokal yang akan mengunduh, memotong, membuat subtitle, dan merender video.
 
+## Varian regional
+
+Pilih satu skill regional sesuai target audiens; jangan mencampur aturan editorial, channel, jadwal, bahasa metadata, atau voice profile:
+
+- `.skill/Short Clip/clipper-id.zip` — otomotif Indonesia Tier 3, target market `ID`, metadata bahasa Indonesia.
+- `.skill/Short Clip/clipper-us.zip` — otomotif Tier 1 berbahasa Inggris, target market `US`, metadata bahasa Inggris.
+
+Gunakan isi paket regional yang sesuai saat pengguna meminta manifest khusus ID atau US.
+
 Skill ini untuk mode **Klip Pendek** Clipper98. Pengguna memilih skill ini di Gemini, lalu menempel prompt yang disalin dari aplikasi. Ikuti URL dan jumlah kandidat pada prompt aplikasi. Jumlah itu target, bukan syarat bahwa nilai `requested_candidate_count` harus sama dengan banyaknya item `clips_data`. Clipper98 menerima 1–20 item yang valid; jangan menambah momen lemah hanya untuk menyamakan jumlah.
 
 ## Alur kerja
@@ -22,6 +31,61 @@ Skill ini untuk mode **Klip Pendek** Clipper98. Pengguna memilih skill ini di Ge
 7. Buat satu manifest lengkap sesuai skema Clipper98 di bawah. Tampilkan seluruh assignment dalam satu blok kode Python di chat. Isi blok kode hanya manifest, tanpa penjelasan atau teks tambahan.
 8. Periksa ulang seluruh manifest dan cocokkan dengan aturan validasi di bawah. Jika jawaban memanjang, ringkas teks metadata sebelum mengurangi jumlah kandidat. Jangan pernah menyerahkan manifest yang berhenti di tengah string atau struktur; pastikan seluruh kandidat dan kurung penutup terakhir muncul.
 9. Laporkan jumlah item aktual di `clips_data`. Minta pengguna menyalin isi blok kode tanpa tanda pagar pembuka/penutup, lalu menyimpannya sebagai file `.py` untuk diimpor ke Clipper98. Jangan mengklaim file sudah disimpan, video sudah diunduh, atau video sudah dirender.
+
+## Mode multi-source dan chop-chop
+
+Gunakan `mode: "multi_source_daily"` bila satu manifest memilih klip dari beberapa video. Isi `sources` dengan satu objek untuk tiap video; setiap objek memakai `source_id` unik, platform `youtube`, URL, `video_id`, judul, dan `duration_seconds` bila diketahui. Setiap objek di `clips_data` wajib memakai `source_id` yang cocok dengan salah satu `sources`. Timestamp klip dan seluruh rentang segmennya dihitung dari awal video sumber tersebut.
+
+Sebuah klip boleh menyertakan `keep_segments` untuk menggabungkan beberapa potongan berjauhan menjadi satu output. Setiap elemen memiliki `start_seconds` dan `end_seconds`, serta boleh memuat `reason`, `narration`, dan `narration_offset_seconds`. Urutkan segmen menurut timestamp, jangan membuatnya tumpang tindih, dan pastikan semuanya berada dalam durasi source yang dirujuk. Durasi output klip adalah jumlah durasi semua segmen, bukan rentang dari awal segmen pertama sampai akhir segmen terakhir. Field `start_seconds`/`end_seconds` di tingkat klip tetap menunjukkan rentang luar untuk konteks dan metadata.
+
+Jika `composite.segments` memakai `anchor` atau `overlay`, masing-masing harus mencantumkan `source_id` valid dari `sources`, bersama timestamp dalam video sumber terkait. Jangan mengasumsikan anchor atau overlay memakai source utama klip.
+
+Contoh ringkas bentuk multi-source dengan potongan chop-chop (pola field; lengkapi seluruh metadata kandidat yang diwajibkan oleh skill regional terpilih):
+
+```python
+CLIPPER_JOB = {
+    "schema_version": 1,
+    "mode": "multi_source_daily",
+    "target_market": "ID",
+    "sources": [
+        {
+            "source_id": "source_01",
+            "platform": "youtube",
+            "url": "https://www.youtube.com/watch?v=VIDEO_ID",
+            "video_id": "VIDEO_ID",
+            "title": "Judul video sumber",
+            "duration_seconds": 1301
+        }
+    ],
+    "requested_candidate_count": 3,
+    "requested_slot_count": 1,
+    "target_duration_seconds": 34,
+    "constraints": {"min_duration_seconds": 0, "max_duration_seconds": 40, "max_height": 1080},
+    "clips_data": [
+        {
+            "id": "clip_01",
+            "source_id": "source_01",
+            "start_seconds": 233,
+            "end_seconds": 349,
+            "keep_segments": [
+                {"start_seconds": 233, "end_seconds": 248, "reason": "Bagian pembuka", "narration": "", "narration_offset_seconds": 0},
+                {"start_seconds": 331, "end_seconds": 349, "reason": "Payoff", "narration": "", "narration_offset_seconds": 0}
+            ],
+            "selected": true,
+            "hook": "Hook singkat",
+            "reason": "Dua potongan membentuk satu momen utuh.",
+            "caption": "Caption singkat",
+            "hashtags": ["#shorts", "#topik", "#video", "#viral", "#fyp"],
+            "youtube_title": "Judul klip",
+            "youtube_description": "Deskripsi singkat.\n\n#shorts #topik #video #viral #fyp",
+            "day": "Selasa",
+            "slot": 1
+        }
+    ]
+}
+```
+
+Untuk potongan contoh tersebut, durasi output adalah 33 detik (`15 + 18`), bukan 116 detik. Isikan metadata sumber yang sesuai untuk setiap kandidat; jangan menyalin URL/judul root atau satu source ke seluruh kandidat pada batch multi-source.
 
 ## Cek batas
 
