@@ -16,8 +16,7 @@ public static class ClipperJobScript
         if (!assignment.Success)
             throw new InvalidOperationException("This file does not use the CLIPPER_JOB format. Use the current Clipper skill to create a manifest for Clipper98.");
 
-        var literal = source[assignment.Length..].Trim();
-        literal = Regex.Replace(literal, @"\s*```(?:python)?\s*\z", string.Empty, RegexOptions.IgnoreCase).TrimEnd();
+        var literal = ExtractManifestObject(source[assignment.Length..]);
         try
         {
             using var document = JsonDocument.Parse(NormalizePythonData(literal));
@@ -45,6 +44,34 @@ public static class ClipperJobScript
         }
     }
 
+    private static string ExtractManifestObject(string source)
+    {
+        var start = 0;
+        while (start < source.Length && char.IsWhiteSpace(source[start])) start++;
+        if (start >= source.Length || source[start] != '{')
+            throw new InvalidOperationException("CLIPPER_JOB must contain one object literal after the assignment.");
+
+        var depth = 0;
+        var inString = false;
+        var escaped = false;
+        for (var i = start; i < source.Length; i++)
+        {
+            var ch = source[i];
+            if (inString)
+            {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') inString = false;
+                continue;
+            }
+
+            if (ch == '"') { inString = true; continue; }
+            if (ch == '{') depth++;
+            else if (ch == '}' && --depth == 0) return source[start..(i + 1)];
+        }
+        return source[start..].TrimEnd();
+    }
+
     public static void Save(string path, ClipperJobManifest manifest, IReadOnlyCollection<ClipCandidate> clips)
     {
         if (manifest.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase))
@@ -70,6 +97,7 @@ public static class ClipperJobScript
                 SourceId = clip.SourceId,
                 StartSeconds = clip.Start,
                 EndSeconds = clip.End,
+                KeepSegments = clip.KeptSegments,
                 HeroFrameSeconds = clip.HeroFrameSeconds,
                 SecondaryFrameSeconds = clip.SecondaryFrameSeconds,
                 ThumbnailHook = clip.ThumbnailHook,
@@ -187,7 +215,7 @@ public static class ClipperJobScript
                 if (!string.Equals(src.Platform, "youtube", StringComparison.OrdinalIgnoreCase) || !IsYouTubeUrl(src.Url))
                     throw new InvalidOperationException($"The YouTube URL in source '{src.SourceId}' is invalid.");
             }
-            if (string.IsNullOrWhiteSpace(manifest.Source.Url))
+            if (string.IsNullOrWhiteSpace(manifest.Source.Url) || !IsYouTubeUrl(manifest.Source.Url))
                 manifest.Source = manifest.Sources[0];
         }
         else
@@ -197,6 +225,9 @@ public static class ClipperJobScript
             if (!IsYouTubeUrl(manifest.Source.Url))
                 throw new InvalidOperationException("The YouTube URL in the manifest is invalid.");
         }
+        var sourcesById = manifest.Sources
+            .Where(source => !string.IsNullOrWhiteSpace(source.SourceId))
+            .ToDictionary(source => source.SourceId, StringComparer.OrdinalIgnoreCase);
         if (manifest.Constraints.MaxHeight is < 1 or > 1080)
             throw new InvalidOperationException("Manifest resolution cannot exceed 1080p.");
         if (string.Equals(manifest.Mode, "condense", StringComparison.OrdinalIgnoreCase))
@@ -225,9 +256,27 @@ public static class ClipperJobScript
                     throw new InvalidOperationException($"Candidate {item.Id} has an invalid day. Use Senin, Selasa, Rabu, Kamis, Jumat, Sabtu, or Minggu.");
                 if (hasSlot && (item.Slot > 100 || (manifest.RequestedSlotCount.HasValue && item.Slot > manifest.RequestedSlotCount.Value)))
                     throw new InvalidOperationException($"Candidate {item.Id} uses a slot outside requested_slot_count.");
+                if (item.Composite?.Segments is { Count: > 0 } compositeSegments)
+                {
+                    foreach (var segment in compositeSegments)
+                    {
+                        ValidateCompositeSource(segment.Anchor.SourceId, item.Id, sourcesById, manifest.Sources.Count > 0);
+                        if (segment.Overlay is not null)
+                            ValidateCompositeSource(segment.Overlay.SourceId, item.Id, sourcesById, manifest.Sources.Count > 0);
+                    }
+                }
             }
         }
         return manifest;
+    }
+
+    private static void ValidateCompositeSource(
+        string sourceId, string clipId, IReadOnlyDictionary<string, ClipperJobSource> sourcesById, bool hasSources)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+            throw new InvalidOperationException($"Composite segment in candidate {clipId} must include source_id.");
+        if (hasSources && !sourcesById.ContainsKey(sourceId))
+            throw new InvalidOperationException($"Composite segment in candidate {clipId} references unknown source_id '{sourceId}'.");
     }
 
     private static List<ClipCandidate> ValidateAndMap(ClipperJobManifest manifest)
@@ -289,19 +338,34 @@ public static class ClipperJobScript
 
         var clips = new List<ClipCandidate>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sourcesById = manifest.Sources
+            .Where(source => !string.IsNullOrWhiteSpace(source.SourceId))
+            .ToDictionary(source => source.SourceId, StringComparer.OrdinalIgnoreCase);
         var isMultiSource = manifest.Mode.Equals("multi_source_daily", StringComparison.OrdinalIgnoreCase);
-        var sourcesById = isMultiSource
-            ? manifest.Sources.ToDictionary(source => source.SourceId, StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, ClipperJobSource>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in manifest.ClipsData)
         {
             if (!Regex.IsMatch(item.Id, @"^(?:clip|custom)_\d{2}$", RegexOptions.IgnoreCase) || !ids.Add(item.Id))
                 throw new InvalidOperationException("Candidate IDs must be unique and follow the clip_01 or custom_01 format.");
             var source = manifest.Source;
-            if (isMultiSource)
+            if (isMultiSource || !string.IsNullOrWhiteSpace(item.SourceId))
             {
                 if (string.IsNullOrWhiteSpace(item.SourceId) || !sourcesById.TryGetValue(item.SourceId, out source!))
                     throw new InvalidOperationException($"Candidate {item.Id} references an unknown source_id.");
+            }
+            var keptSegments = item.KeepSegments.OrderBy(segment => segment.StartSeconds).ToList();
+            var previousSegmentEnd = -1d;
+            foreach (var segment in keptSegments)
+            {
+                if (!double.IsFinite(segment.StartSeconds) || !double.IsFinite(segment.EndSeconds)
+                    || segment.StartSeconds < 0 || segment.EndSeconds <= segment.StartSeconds
+                    || segment.StartSeconds < previousSegmentEnd
+                    || (source.DurationSeconds is > 0 and var sourceDuration && segment.EndSeconds > sourceDuration)
+                    || (segment.Narration?.Length ?? 0) > 1600
+                    || !double.IsFinite(segment.NarrationOffsetSeconds)
+                    || segment.NarrationOffsetSeconds < 0
+                    || segment.NarrationOffsetSeconds > segment.DurationSeconds)
+                    throw new InvalidOperationException($"Candidate {item.Id} has invalid, overlapping, or out-of-source keep_segments.");
+                previousSegmentEnd = segment.EndSeconds;
             }
             if (!double.IsFinite(item.StartSeconds) || !double.IsFinite(item.EndSeconds)
                 || item.StartSeconds < 0 || item.EndSeconds <= item.StartSeconds
@@ -317,6 +381,7 @@ public static class ClipperJobScript
                 SourceDurationSeconds = source.DurationSeconds,
                 Start = item.StartSeconds,
                 End = item.EndSeconds,
+                KeptSegments = keptSegments,
                 HeroFrameSeconds = item.HeroFrameSeconds ?? (item.StartSeconds + (item.EndSeconds - item.StartSeconds) / 2.0),
                 SecondaryFrameSeconds = item.SecondaryFrameSeconds,
                 ThumbnailHook = !string.IsNullOrWhiteSpace(item.ThumbnailHook) ? item.ThumbnailHook : item.Hook,
@@ -346,9 +411,17 @@ public static class ClipperJobScript
 
         for (var i = 0; i < clips.Count; i++)
             for (var j = i + 1; j < clips.Count; j++)
-                if (string.Equals(clips[i].SourceUrl, clips[j].SourceUrl, StringComparison.OrdinalIgnoreCase) &&
-                    clips[i].Start < clips[j].End && clips[j].Start < clips[i].End)
+            {
+                if (!string.Equals(clips[i].SourceUrl, clips[j].SourceUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                var firstIntervals = clips[i].KeptSegments.Count > 0
+                    ? clips[i].KeptSegments.Select(segment => (segment.StartSeconds, segment.EndSeconds))
+                    : [(clips[i].Start, clips[i].End)];
+                var secondIntervals = clips[j].KeptSegments.Count > 0
+                    ? clips[j].KeptSegments.Select(segment => (segment.StartSeconds, segment.EndSeconds))
+                    : [(clips[j].Start, clips[j].End)];
+                if (firstIntervals.Any(a => secondIntervals.Any(b => a.Item1 < b.Item2 && b.Item1 < a.Item2)))
                     throw new InvalidOperationException($"Candidates {clips[i].Name} and {clips[j].Name} overlap.");
+            }
 
         return clips;
     }

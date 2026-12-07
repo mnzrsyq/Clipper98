@@ -64,6 +64,9 @@ public sealed class ClipCandidate
     public double? SourceDurationSeconds { get; init; }
     public double Start { get; set; }
     public double End { get; set; }
+    public double DisplayDurationSeconds => KeptSegments.Count > 0
+        ? KeptSegments.Sum(segment => segment.DurationSeconds)
+        : Math.Max(0, End - Start);
     public string Hook { get; set; } = string.Empty;
     public string Reason { get; init; } = string.Empty;
     public string Caption { get; init; } = string.Empty;
@@ -88,7 +91,9 @@ public sealed class ClipCandidate
     public List<CondensedSegment> KeptSegments { get; set; } = [];
     public CompositeClipBlock? Composite { get; set; }
     public string DisplayTitle => !string.IsNullOrWhiteSpace(YouTubeTitle) ? YouTubeTitle : (!string.IsNullOrWhiteSpace(Hook) ? Hook : Name);
-    public string TimeRange => $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}";
+    public string TimeRange => KeptSegments.Count > 0
+        ? $"{KeptSegments.Count} segments · {TimeSpan.FromSeconds(DisplayDurationSeconds):mm\\:ss}"
+        : $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss} - {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}";
 }
 
 public sealed class CondensedSegment
@@ -156,6 +161,7 @@ public sealed class ClipperJobClip
     [JsonPropertyName("source_id")] public string SourceId { get; set; } = string.Empty;
     [JsonPropertyName("start_seconds")] public double StartSeconds { get; set; }
     [JsonPropertyName("end_seconds")] public double EndSeconds { get; set; }
+    [JsonPropertyName("keep_segments")] public List<CondensedSegment> KeepSegments { get; set; } = [];
     [JsonPropertyName("hero_frame_seconds")] public double? HeroFrameSeconds { get; set; }
     [JsonPropertyName("secondary_frame_seconds")] public double? SecondaryFrameSeconds { get; set; }
     [JsonPropertyName("thumbnail_hook")] public string? ThumbnailHook { get; set; }

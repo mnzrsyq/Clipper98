@@ -57,9 +57,17 @@ public sealed class CompositeVideoCompiler
                 progress.Report(JobProgress.Stage($"[{job.ClipId}] Segmen {i + 1}/{activeSegments.Count}: Generate TTS..."));
 
                 var voPath = await _tts.GenerateAsync(seg.VoText, effectiveTts, progress, ct);
+                if (string.IsNullOrWhiteSpace(voPath) || !File.Exists(voPath) || new FileInfo(voPath).Length <= 1024)
+                {
+                    var errMsg = $"[{job.ClipId}] Error: Output audio TTS tidak valid atau kosong ({voPath}).";
+                    progress.Report(JobProgress.Stage(errMsg));
+                    throw new InvalidOperationException(errMsg);
+                }
                 var voProbe = await MediaProbe.ProbeAsync(voPath, ct);
                 var durationSec = voProbe.DurationSeconds ?? 0;
                 if (durationSec <= 0.1) durationSec = Math.Max(1.0, seg.Anchor.EndSeconds - seg.Anchor.StartSeconds);
+                if (string.Equals(seg.Role, "cold_opening", StringComparison.OrdinalIgnoreCase))
+                    durationSec = Math.Min(3.0, durationSec);
 
                 var segVideoPath = Path.Combine(workDir, $"seg_{i:D3}.mp4");
                 progress.Report(JobProgress.Stage($"[{job.ClipId}] Segmen {i + 1}/{activeSegments.Count}: Render 4-layer ({seg.Pattern}, {durationSec:0.00}s)..."));
@@ -155,12 +163,13 @@ public sealed class CompositeVideoCompiler
         RenderPerformanceOptions performance,
         CancellationToken ct)
     {
-        if (!sourcePaths.TryGetValue(seg.Anchor.SourceId, out var anchorPath) || !File.Exists(anchorPath))
+        if (!TryResolveSourceRange(seg.Anchor.SourceId, seg.Anchor.StartSeconds, seg.Anchor.EndSeconds, sourcePaths, sourceOffsets, out var anchorPath, out var anchorOffset)
+            || !File.Exists(anchorPath))
             throw new FileNotFoundException($"Source '{seg.Anchor.SourceId}' tidak ditemukan untuk segmen {seg.SegId}.");
 
-        var dur = durationSec.ToString("0.000", CultureInfo.InvariantCulture);
-        var anchorOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Anchor.SourceId, out var ao) ? ao : 0;
-        var anchorStart = Math.Max(0, seg.Anchor.StartSeconds - anchorOffset).ToString("0.000", CultureInfo.InvariantCulture);
+        var inv = CultureInfo.InvariantCulture;
+        var dur = durationSec.ToString("0.000", inv);
+        var anchorStart = Math.Max(0, seg.Anchor.StartSeconds - anchorOffset).ToString("0.000", inv);
         var anchorScale = seg.Anchor.Scale > 0 ? seg.Anchor.Scale : 1.0;
 
         var args = new List<string>
@@ -169,19 +178,18 @@ public sealed class CompositeVideoCompiler
             "-ss", anchorStart, "-t", dur, "-i", anchorPath
         };
 
+        string overlayPath = string.Empty;
+        double ovOffset = 0;
         var hasOverlay = seg.Overlay is not null
             && !string.IsNullOrWhiteSpace(seg.Overlay.SourceId)
-            && sourcePaths.TryGetValue(seg.Overlay.SourceId, out var overlayPath)
+            && TryResolveSourceRange(seg.Overlay.SourceId, seg.Overlay.StartSeconds, seg.Overlay.EndSeconds, sourcePaths, sourceOffsets, out overlayPath, out ovOffset)
             && File.Exists(overlayPath);
 
         if (hasOverlay)
         {
-            var ovOffset = sourceOffsets is not null && sourceOffsets.TryGetValue(seg.Overlay!.SourceId, out var oo) ? oo : 0;
-            var ovStart = Math.Max(0, seg.Overlay!.StartSeconds - ovOffset).ToString("0.000", CultureInfo.InvariantCulture);
-            args.AddRange(["-ss", ovStart, "-t", dur, "-i", sourcePaths[seg.Overlay.SourceId]]);
+            var ovStart = Math.Max(0, seg.Overlay!.StartSeconds - ovOffset).ToString("0.000", inv);
+            args.AddRange(["-ss", ovStart, "-t", dur, "-i", overlayPath]);
         }
-
-        var inv = CultureInfo.InvariantCulture;
         var v1 = $"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},gblur=sigma={blurSigma.ToString("0.##", inv)},eq=brightness={brightness.ToString("0.##", inv)}[v1]";
         string filterComplex;
 
@@ -227,6 +235,44 @@ public sealed class CompositeVideoCompiler
             throw new InvalidOperationException($"Gagal merender segmen {seg.SegId}: {res.Tail(8)}");
     }
 
+    private static bool TryResolveSourceRange(
+        string sourceId,
+        double startSeconds,
+        double endSeconds,
+        IReadOnlyDictionary<string, string> sourcePaths,
+        IReadOnlyDictionary<string, double>? sourceOffsets,
+        out string path,
+        out double offset)
+    {
+        var prefix = sourceId + "@";
+        foreach (var kvp in sourcePaths)
+        {
+            if (!kvp.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var span = kvp.Key.AsSpan(prefix.Length);
+            var dashIdx = span.IndexOf('-');
+            if (dashIdx <= 0) continue;
+            if (double.TryParse(span[..dashIdx], NumberStyles.Float, CultureInfo.InvariantCulture, out var dlStart)
+                && double.TryParse(span[(dashIdx + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var dlEnd)
+                && startSeconds >= dlStart - 0.5 && endSeconds <= dlEnd + 0.5)
+            {
+                path = kvp.Value;
+                offset = sourceOffsets is not null && sourceOffsets.TryGetValue(kvp.Key, out var o) ? o : dlStart;
+                return true;
+            }
+        }
+
+        if (sourcePaths.TryGetValue(sourceId, out var fallbackPath))
+        {
+            path = fallbackPath;
+            offset = sourceOffsets is not null && sourceOffsets.TryGetValue(sourceId, out var o) ? o : 0;
+            return true;
+        }
+
+        path = string.Empty;
+        offset = 0;
+        return false;
+    }
+
     private static async Task<string> MixSfxIfAvailableAsync(
         string ffmpeg,
         string mergedVoPath,
@@ -250,8 +296,8 @@ public sealed class CompositeVideoCompiler
         if (sfxInputs.Count == 0) return mergedVoPath;
 
         var args = new List<string> { "-y", "-i", mergedVoPath };
-        var filterParts = new List<string>();
-        var mixLabels = new List<string> { "[0:a]" };
+        var filterParts = new List<string> { "[0:a]volume=1.2[vo_main]" };
+        var mixLabels = new List<string> { "[vo_main]" };
 
         for (var i = 0; i < sfxInputs.Count; i++)
         {
@@ -262,7 +308,7 @@ public sealed class CompositeVideoCompiler
             mixLabels.Add($"[sfx{i}]");
         }
 
-        filterParts.Add($"{string.Join("", mixLabels)}amix=inputs={mixLabels.Count}:duration=first:dropout_transition=2[aout]");
+        filterParts.Add($"{string.Join("", mixLabels)}amix=inputs={mixLabels.Count}:duration=first:dropout_transition=2:normalize=0[aout]");
         var mixedPath = Path.Combine(workDir, "mixed_audio.m4a");
 
         args.AddRange([

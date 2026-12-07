@@ -747,7 +747,7 @@ public partial class MainWindow : Window
                     {
                         await ApplyCompositeIntroAsync(
                             file, compositeJob, activeCompositeManifest, compositeSourcePaths, compositeSourceOffsets,
-                            ttsOptions, includeIntroSub && useSubtitles, language, style, performance, progress, cts.Token);
+                            ttsOptions, includeIntroSub && useSubtitles, language, style, performance, progress, cts.Token, renderClip.EnableColdOpenVo);
                     }
                     var done = Interlocked.Increment(ref completedCount);
                     await Dispatcher.InvokeAsync(() =>
@@ -1007,7 +1007,7 @@ public partial class MainWindow : Window
         RenderButton.IsEnabled = _scan is not null;
         _updatingClipControls = true;
         SmartCropBox.IsChecked = !clip.PreserveFullFrame;
-        PreviewScrubberSlider.Maximum = Math.Max(1, clip.End - clip.Start);
+        PreviewScrubberSlider.Maximum = Math.Max(1, clip.DisplayDurationSeconds);
         PreviewScrubberSlider.Value = 0;
         _updatingClipControls = false;
         UpdateThumbnailStyleControlStates();
@@ -1253,14 +1253,12 @@ public partial class MainWindow : Window
             var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw));
             return Convert.ToHexString(hash)[..16].ToLowerInvariant();
         }
-        var sourceRanges = new Dictionary<string, (double Min, double Max)>(StringComparer.OrdinalIgnoreCase);
+        var sourceRanges = new Dictionary<string, List<(double Start, double End)>>(StringComparer.OrdinalIgnoreCase);
         void TrackRange(string? sid, double s, double e)
         {
             if (string.IsNullOrWhiteSpace(sid)) return;
-            if (!sourceRanges.TryGetValue(sid, out var cur))
-                sourceRanges[sid] = (s, e);
-            else
-                sourceRanges[sid] = (Math.Min(cur.Min, s), Math.Max(cur.Max, e));
+            if (!sourceRanges.TryGetValue(sid, out var ranges)) sourceRanges[sid] = ranges = [];
+            ranges.Add((Math.Max(0, s - 2), e + 2));
         }
         foreach (var job in manifest.Jobs)
         {
@@ -1276,23 +1274,46 @@ public partial class MainWindow : Window
         var sourceOffsets = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         if (_manifest is not null)
         {
-            foreach (var src in _manifest.Sources)
+            var sources = _manifest.Sources.Count > 0
+                ? _manifest.Sources
+                : string.IsNullOrWhiteSpace(_manifest.Source.Url)
+                    ? []
+                    : [new ClipperJobSource { SourceId = "source_01", Url = _manifest.Source.Url }];
+            foreach (var src in sources)
             {
                 if (string.IsNullOrWhiteSpace(src.SourceId) || string.IsNullOrWhiteSpace(src.Url)) continue;
-                if (!sourceRanges.TryGetValue(src.SourceId, out var range)) continue;
-                var dlStart = Math.Max(0, range.Min - 2.0);
-                var dlEnd = Math.Max(dlStart + 2.0, range.Max + 2.0);
-                var dest = Path.Combine(srcCacheDir, $"{src.SourceId}_{CacheKey(src.Url, dlStart, dlEnd)}.mp4");
-                if (!File.Exists(dest) || new FileInfo(dest).Length <= 1024)
-                    await ytdlp.DownloadSectionAsync(src.Url, dlStart, dlEnd, dest, srcCacheDir, report, ct);
-                sourcePaths[src.SourceId] = dest;
-                sourceOffsets[src.SourceId] = dlStart;
+                if (!sourceRanges.TryGetValue(src.SourceId, out var ranges)) continue;
+                var mergedRanges = ranges.OrderBy(range => range.Start).Aggregate(
+                    new List<(double Start, double End)>(),
+                    (merged, range) =>
+                    {
+                        if (merged.Count == 0 || range.Start > merged[^1].End + 30)
+                            merged.Add(range);
+                        else
+                            merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, range.End));
+                        return merged;
+                    });
+                if (mergedRanges.Count == 0) continue;
+                foreach (var (dlStart, dlEnd) in mergedRanges)
+                {
+                    var dest = Path.Combine(srcCacheDir, $"{src.SourceId}_{CacheKey(src.Url, dlStart, dlEnd)}.mp4");
+                    if (!File.Exists(dest) || new FileInfo(dest).Length <= 1024)
+                        await ytdlp.DownloadSectionAsync(src.Url, dlStart, dlEnd, dest, srcCacheDir, report, ct);
+                    var rangeKey = $"{src.SourceId}@{dlStart.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}-{dlEnd.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}";
+                    sourcePaths[rangeKey] = dest;
+                    sourceOffsets[rangeKey] = dlStart;
+                    if (!sourcePaths.ContainsKey(src.SourceId))
+                    {
+                        sourcePaths[src.SourceId] = dest;
+                        sourceOffsets[src.SourceId] = dlStart;
+                    }
+                }
             }
         }
-        if (sourcePaths.Count == 0 && !string.IsNullOrWhiteSpace(fallbackUrl) && sourceRanges.TryGetValue("source_01", out var fallbackRange))
+        if (sourcePaths.Count == 0 && !string.IsNullOrWhiteSpace(fallbackUrl) && sourceRanges.TryGetValue("source_01", out var fallbackRanges))
         {
-            var dlStart = Math.Max(0, fallbackRange.Min - 2.0);
-            var dlEnd = Math.Max(dlStart + 2.0, fallbackRange.Max + 2.0);
+            var dlStart = fallbackRanges.Min(range => range.Start);
+            var dlEnd = fallbackRanges.Max(range => range.End);
             var dest = Path.Combine(srcCacheDir, $"source_01_{CacheKey(fallbackUrl, dlStart, dlEnd)}.mp4");
             if (!File.Exists(dest) || new FileInfo(dest).Length <= 1024)
                 await ytdlp.DownloadSectionAsync(fallbackUrl, dlStart, dlEnd, dest, srcCacheDir, report, ct);
@@ -1314,7 +1335,8 @@ public partial class MainWindow : Window
         CaptionStyle style,
         RenderPerformanceOptions performance,
         IProgress<JobProgress> progress,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool enableColdOpenVo = true)
     {
         var ffmpeg = ProcessRunner.FindTool("ffmpeg")
             ?? throw new FileNotFoundException("ffmpeg.exe tidak ditemukan.");
@@ -1344,10 +1366,10 @@ public partial class MainWindow : Window
                 "-i", introPath,
                 "-i", mainCopyPath,
                 "-filter_complex",
-                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p[v0];" +
-                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p[v1];" +
-                "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];" +
-                "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1];" +
+                $"[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v0];" +
+                $"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fpsStr},format=yuv420p,setpts=PTS-STARTPTS[v1];" +
+                "[0:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];" +
+                "[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];" +
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[vout][aout]",
                 "-map", "[vout]", "-map", "[aout]",
                 "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
