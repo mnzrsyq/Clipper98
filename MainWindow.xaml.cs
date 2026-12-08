@@ -960,22 +960,27 @@ private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
     Process.Start(new ProcessStartInfo { FileName = OutputBox.Text, UseShellExecute = true });
 }
 
-private enum WorkspaceTab { Editor, Publisher }
+private enum WorkspaceTab { Editor, Thumbnail, Publisher }
 
 private void WorkspaceMode_Click(object sender, RoutedEventArgs e)
 {
-    var tab = ReferenceEquals(sender, YouTubeModeButton)
-        ? WorkspaceTab.Publisher
-        : WorkspaceTab.Editor;
+    var tab = sender switch
+    {
+        var button when ReferenceEquals(button, ThumbnailModeButton) => WorkspaceTab.Thumbnail,
+        var button when ReferenceEquals(button, YouTubeModeButton) => WorkspaceTab.Publisher,
+        _ => WorkspaceTab.Editor
+    };
     SetWorkspaceMode(tab);
 }
 
 private void SetWorkspaceMode(WorkspaceTab tab)
 {
     var isEditor = tab == WorkspaceTab.Editor;
+    var isThumbnail = tab == WorkspaceTab.Thumbnail;
     var isPublisher = tab == WorkspaceTab.Publisher;
 
     EditorModeButton.IsChecked = isEditor;
+    ThumbnailModeButton.IsChecked = isThumbnail;
     YouTubeModeButton.IsChecked = isPublisher;
 
     EditorSourcePanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
@@ -984,10 +989,19 @@ private void SetWorkspaceMode(WorkspaceTab tab)
     EditorPreviewGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
     EditorStyleGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
 
+    ThumbnailWorkspacePanel.Visibility = isThumbnail ? Visibility.Visible : Visibility.Collapsed;
     YouTubeWorkspacePanel.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
 
     EditorFooter.Visibility = isPublisher ? Visibility.Collapsed : Visibility.Visible;
     UploadFooter.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
+
+    if (isThumbnail)
+    {
+        ThumbnailClipList.ItemsSource = null;
+        ThumbnailClipList.ItemsSource = _clips;
+        if (ThumbnailClipList.SelectedIndex < 0 && _clips.Count > 0)
+            ThumbnailClipList.SelectedIndex = 0;
+    }
 
     if (isPublisher)
     {
