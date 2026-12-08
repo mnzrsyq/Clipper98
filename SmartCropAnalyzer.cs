@@ -65,8 +65,7 @@ public sealed class SmartCropAnalyzer
                     yuNet ??= FaceDetectorYN.Create(yuNetModel, "", new OpenCvSharp.Size(colorImage.Width, colorImage.Height), 0.65f, 0.3f, 5000);
                     using var facesMat = new Mat();
                     yuNet.Detect(colorImage, facesMat);
-                    var faceCount = facesMat.Rows;
-                    for (var r = 0; r < faceCount; r++)
+                    for (var r = 0; r < facesMat.Rows; r++)
                     {
                         var x = facesMat.At<float>(r, 0);
                         var y = facesMat.At<float>(r, 1);

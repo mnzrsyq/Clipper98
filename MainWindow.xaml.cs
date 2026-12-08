@@ -1144,8 +1144,7 @@ private static async Task ApplyCompositeIntroAsync(
         var mergedPath = runWhisperAfterConcat ? Path.Combine(workDir, "merged_raw.mp4") : mainClipPath;
         progress.Report(JobProgress.Stage($"[{compositeJob.ClipId}] Menggabungkan Intro Composite + Klip Utama..."));
         var mainProbe = await MediaProbe.ProbeAsync(mainCopyPath, ct);
-        var targetFps = mainProbe.FrameRate is > 0 ? mainProbe.FrameRate.Value : 30.0;
-        var fpsStr = targetFps.ToString("0.###", CultureInfo.InvariantCulture);
+        var fpsStr = "30";
 
         var concatArgs = new List<string>
         {
@@ -1179,7 +1178,7 @@ private static async Task ApplyCompositeIntroAsync(
         concatArgs.AddRange([
             "-filter_complex", concatFilter,
             "-map", "[vout]", "-map", "[aout]",
-            "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k",
             mergedPath
         ]);
@@ -1199,7 +1198,7 @@ private static async Task ApplyCompositeIntroAsync(
             CaptionWriter.WriteAss(assPath, cues, style);
             var escapedAss = assPath.Replace("\\", "/").Replace(":", "\\:");
             var burnRes = await ProcessRunner.RunAsync(ffmpeg,
-                ["-y", "-i", mergedPath, "-vf", $"ass='{escapedAss}'", "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-maxrate", "8M", "-bufsize", "16M", "-c:a", "copy", mainClipPath],
+                ["-y", "-i", mergedPath, "-vf", $"ass='{escapedAss}'", "-c:v", "libx264", "-preset", performance.CpuPreset, "-crf", "20", "-c:a", "copy", mainClipPath],
                 workDir, null, ct);
             if (burnRes.ExitCode != 0)
                 throw new InvalidOperationException("Gagal burn subtitle Tab 1 ke video gabungan: " + burnRes.Tail(8));

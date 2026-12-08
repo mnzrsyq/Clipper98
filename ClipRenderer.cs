@@ -259,20 +259,11 @@ internal static class FfmpegEncoderHelper
         var mode = (encoderMode ?? "auto").Trim().ToLowerInvariant();
         var cpu = ("cpu", $"CPU ({threads} threads, {cpuPreset})", new[]
         {
-            "-c:v", "libx264", "-profile:v", "high", "-preset", cpuPreset, "-crf", "18", "-maxrate", "8M", "-bufsize", "16M", "-threads", threads
+            "-c:v", "libx264", "-profile:v", "high", "-preset", cpuPreset, "-crf", "18", "-threads", threads
         });
-        var amf = ("amf", "GPU AMD (h264_amf)", new[]
-        {
-            "-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak", "-qp_i", "18", "-qp_p", "19", "-b:v", "6M", "-maxrate", "8M", "-bufsize", "16M"
-        });
-        var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[]
-        {
-            "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-maxrate", "8M", "-bufsize", "16M"
-        });
-        var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[]
-        {
-            "-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "19", "-maxrate", "8M", "-bufsize", "16M"
-        });
+        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "quality", "-b:v", "16M" });
+        var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[] { "-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "16M" });
+        var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[] { "-c:v", "h264_qsv", "-preset", "veryfast", "-b:v", "16M" });
 
         return mode switch
         {
