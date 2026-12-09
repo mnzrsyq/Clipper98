@@ -1216,8 +1216,7 @@ private static async Task ApplyCompositeIntroAsync(
 
 private bool _sheetLogWarned;
 
-private Google.Apis.Auth.OAuth2.ITokenAccess? SheetsToken =>
-    _youtubeService?.HttpClientInitializer as Google.Apis.Auth.OAuth2.ITokenAccess;
+private Google.Apis.Auth.OAuth2.ITokenAccess? SheetsToken => _youtubeUploader.DriveToken;
 
 private async Task<bool> ConfirmNoUsedMomentsAsync(IReadOnlyList<ClipCandidate> clips)
 {
@@ -1624,6 +1623,7 @@ private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
 
         _youtubeService.Dispose();
         _youtubeService = null;
+        _youtubeUploader.Disconnect();
         await new ProtectedYouTubeTokenStore().ClearAsync();
         UpdateQueueActionButtons();
         SetStatus("STATUS: YouTube account disconnected on this PC.");
@@ -1682,6 +1682,7 @@ private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
     {
         _youtubeService?.Dispose();
         _youtubeService = null;
+        _youtubeUploader.Disconnect();
         SetStatus("STATUS: YouTube could not connect. Check the OAuth setup and try again.", true);
         WriteLog("YouTube connection failed: " + ex.Message);
         var detail = ex.Message.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase)

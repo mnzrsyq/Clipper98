@@ -15,7 +15,20 @@ public sealed record BrowserOption(string Name, string? ExecutablePath);
 
 public sealed class YouTubeUploadService
 {
-    private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload, YouTubeService.Scope.YoutubeReadonly, UsedMomentsLog.DriveFileScope];
+    private static readonly string[] YouTubeScopes =
+    [
+        YouTubeService.Scope.YoutubeUpload,
+        YouTubeService.Scope.YoutubeReadonly
+    ];
+
+    private static readonly string[] DriveScopes =
+    [
+        UsedMomentsLog.DriveFileScope
+    ];
+
+    public ITokenAccess? DriveToken { get; private set; }
+
+    public void Disconnect() => DriveToken = null;
 
     public static List<BrowserOption> DetectInstalledBrowsers()
     {
@@ -62,22 +75,46 @@ public sealed class YouTubeUploadService
 
     public async Task<YouTubeService> ConnectAsync(string clientSecretsJson, string? browserExecutablePath, CancellationToken cancellationToken)
     {
+        DriveToken = null;
         var tokenStore = new ProtectedYouTubeTokenStore();
         await tokenStore.ClearAsync();
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(clientSecretsJson));
         var secrets = GoogleClientSecrets.FromStream(stream).Secrets;
-        var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
+
+        // 1. Otorisasi khusus YouTube (mendukung pemilihan channel Brand Account)
+        var youtubeCredential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
             secrets,
-            Scopes,
-            "user",
+            YouTubeScopes,
+            "youtube_user",
             cancellationToken,
             tokenStore,
             new CustomBrowserCodeReceiver(browserExecutablePath));
 
+        // 2. Otorisasi terpisah khusus Google Drive Tracker (akun Google personal)
+        try
+        {
+            DriveToken = await GoogleWebAuthorizationBroker.AuthorizeAsync(
+                secrets,
+                DriveScopes,
+                "drive_tracker_user",
+                cancellationToken,
+                tokenStore,
+                new CustomBrowserCodeReceiver(browserExecutablePath));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Jika izin Drive ditutup/dilewati, upload YouTube tetap jalan dan tracker memakai antrean lokal.
+            DriveToken = null;
+        }
+
         return new YouTubeService(new BaseClientService.Initializer
         {
-            HttpClientInitializer = credential,
+            HttpClientInitializer = youtubeCredential,
             ApplicationName = "Clipper98"
         });
     }
