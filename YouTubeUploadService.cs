@@ -15,7 +15,7 @@ public sealed record BrowserOption(string Name, string? ExecutablePath);
 
 public sealed class YouTubeUploadService
 {
-    private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload, YouTubeService.Scope.YoutubeReadonly];
+    private static readonly string[] Scopes = [YouTubeService.Scope.YoutubeUpload, YouTubeService.Scope.YoutubeReadonly, UsedMomentsLog.DriveFileScope];
 
     public static List<BrowserOption> DetectInstalledBrowsers()
     {

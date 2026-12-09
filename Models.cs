@@ -674,6 +674,10 @@ public sealed class YouTubeUploadItem : INotifyPropertyChanged
     public string OriginalTitle { get; set; } = string.Empty;
     public string OriginalDescription { get; set; } = string.Empty;
     public bool HasEmbeddedMetadata { get; set; }
+    // Source video info for the used-moments log (see UsedMomentsLog). Empty for old or manually added items.
+    public string SourceUrl { get; set; } = string.Empty;
+    public string SourceTitle { get; set; } = string.Empty;
+    public List<SourceRange> SourceRanges { get; set; } = [];
     public string PublishDay { get; set; } = string.Empty;
     public int PublishSlot { get; set; }
     public string TargetMarket { get; set; } = string.Empty;

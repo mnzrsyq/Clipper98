@@ -3,15 +3,18 @@ using System.Text.Json;
 
 namespace Clipper98;
 
-public sealed record VideoMetadata(string Title, string Description, bool Found, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "");
+public sealed record VideoMetadata(string Title, string Description, bool Found, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "",
+    string SourceUrl = "", string SourceTitle = "", IReadOnlyList<SourceRange>? SourceRanges = null);
 
 public static class VideoMetadataCodec
 {
     private const string CommentPrefix = "clipper98_metadata_v1:";
 
-    public static string EncodeComment(string title, string description, string day = "", int slot = 0, string targetMarket = "", string language = "")
+    public static string EncodeComment(string title, string description, string day = "", int slot = 0, string targetMarket = "", string language = "",
+        string sourceUrl = "", string sourceTitle = "", IReadOnlyList<SourceRange>? sourceRanges = null)
     {
-        var json = JsonSerializer.Serialize(new VideoMetadataPayload(title, description, day, slot, targetMarket, language));
+        var json = JsonSerializer.Serialize(new VideoMetadataPayload(title, description, day, slot, targetMarket, language,
+            sourceUrl, sourceTitle, sourceRanges?.ToList()));
         return CommentPrefix + Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
     }
 
@@ -60,7 +63,8 @@ public static class VideoMetadataCodec
                 if (payload is not null)
                     return new VideoMetadata(payload.Title ?? title, payload.Description ?? description,
                         !string.IsNullOrWhiteSpace(payload.Title) || !string.IsNullOrWhiteSpace(payload.Description),
-                        payload.Day ?? string.Empty, payload.Slot, payload.TargetMarket ?? string.Empty, payload.Language ?? string.Empty);
+                        payload.Day ?? string.Empty, payload.Slot, payload.TargetMarket ?? string.Empty, payload.Language ?? string.Empty,
+                        payload.SourceUrl ?? string.Empty, payload.SourceTitle ?? string.Empty, payload.SourceRanges);
             }
             catch (Exception ex) when (ex is FormatException or JsonException) { }
         }
@@ -79,5 +83,6 @@ public static class VideoMetadataCodec
         return builder.ToString();
     }
 
-    private sealed record VideoMetadataPayload(string Title, string Description, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "");
+    private sealed record VideoMetadataPayload(string Title, string Description, string Day = "", int Slot = 0, string TargetMarket = "", string Language = "",
+        string SourceUrl = "", string SourceTitle = "", List<SourceRange>? SourceRanges = null);
 }

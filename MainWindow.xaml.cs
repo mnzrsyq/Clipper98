@@ -352,7 +352,7 @@ private void SaveTtsSettings()
     if (_windowReady) SettingsStore.Save(_settings);
 }
 
-private void ImportScriptButton_Click(object sender, RoutedEventArgs e)
+private async void ImportScriptButton_Click(object sender, RoutedEventArgs e)
 {
     var dialog = new WpfOpenFileDialog
     {
@@ -374,6 +374,10 @@ private void ImportScriptButton_Click(object sender, RoutedEventArgs e)
         }
         if (loaded.Warning is not null
             && WpfMessageBox.Show(this, loaded.Warning, "Manifest terpotong", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        if (!loaded.Manifest.Mode.Equals("condense", StringComparison.OrdinalIgnoreCase)
+            && !await ConfirmNoUsedMomentsAsync(loaded.Clips))
             return;
 
         var slotWarning = GetSlotCompatibilityWarning(loaded.Manifest, loaded.Clips);
@@ -1210,6 +1214,76 @@ private static async Task ApplyCompositeIntroAsync(
     }
 }
 
+private bool _sheetLogWarned;
+
+private Google.Apis.Auth.OAuth2.ITokenAccess? SheetsToken =>
+    _youtubeService?.HttpClientInitializer as Google.Apis.Auth.OAuth2.ITokenAccess;
+
+private async Task<bool> ConfirmNoUsedMomentsAsync(IReadOnlyList<ClipCandidate> clips)
+{
+    try
+    {
+        var token = SheetsToken;
+        var flushed = await UsedMomentsLog.FlushPendingAsync(token, CancellationToken.None);
+        if (flushed is not null) WriteLog(flushed);
+
+        var check = await UsedMomentsLog.CheckImportAsync(clips, token, CancellationToken.None);
+        foreach (var line in check.LogLines) WriteLog(line);
+
+        if (check.Hits.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(check.Notice))
+            {
+                WriteLog("PERINGATAN: " + check.Notice);
+                WpfMessageBox.Show(this, check.Notice, "Cek momen terpakai", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            return true;
+        }
+
+        WriteLog($"PERINGATAN: {check.Hits.Count} momen bertabrakan dengan log sheet.");
+        return WpfMessageBox.Show(this, UsedMomentsLog.DescribeHits(check), "Momen sudah pernah dipakai",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    }
+    catch (Exception ex)
+    {
+        WriteLog("Cek momen terpakai gagal: " + ex.Message);
+        return true;
+    }
+}
+
+private async Task LogScheduledClipAsync(YouTubeUploadItem item)
+{
+    try
+    {
+        var token = SheetsToken;
+        var flushed = await UsedMomentsLog.FlushPendingAsync(token, CancellationToken.None);
+        if (flushed is not null) WriteLog(flushed);
+
+        var outcome = await UsedMomentsLog.AppendScheduledAsync(item, token, CancellationToken.None);
+        WriteLog(outcome.Message);
+
+        if (outcome.NewSheetUrl is not null)
+            WpfMessageBox.Show(this,
+                "Sheet log baru dibuat di Google Drive:\n" + outcome.NewSheetUrl
+                + "\n\nSalin baris lama (kalau ada) ke tab yang sesuai, lalu ganti URL sheet di skill Gemini ke sheet ini.",
+                "Log sheet", MessageBoxButton.OK, MessageBoxImage.Information);
+
+        if (!outcome.Failed)
+        {
+            _sheetLogWarned = false;
+            return;
+        }
+
+        if (_sheetLogWarned) return;
+        _sheetLogWarned = true;
+        WpfMessageBox.Show(this, outcome.Message, "Log sheet", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+    catch (Exception ex)
+    {
+        WriteLog("Log sheet gagal: " + ex.Message);
+    }
+}
+
 private void AddRenderedClipToUploadQueue(string filePath, ClipCandidate clip)
 {
     var fullPath = Path.GetFullPath(filePath);
@@ -1251,6 +1325,7 @@ private void AddRenderedClipToUploadQueue(string filePath, ClipCandidate clip)
         item.Description = originalDescription;
     }
 
+    UsedMomentsLog.FillSource(item, clip);
     UploadScheduleGrid.SelectedItem = item;
     RefreshQueueNumbers();
     UploadScheduleGrid.Items.Refresh();
@@ -1295,6 +1370,7 @@ private async void AddVideosToUploadQueue_Click(object sender, RoutedEventArgs e
             MarketLanguage = original.Language,
             IsSelected = true
         };
+        UsedMomentsLog.ApplyMetadataSource(lastAdded, original);
         lastAdded.PropertyChanged += UploadItem_PropertyChanged;
         _uploadItems.Add(lastAdded);
         added++;
@@ -1378,6 +1454,7 @@ private void ImportUploadMetadata_Click(object sender, RoutedEventArgs e)
             item.PublishSlot = clip.PublishSlot;
             item.TargetMarket = !string.IsNullOrWhiteSpace(clip.TargetMarket) ? clip.TargetMarket : loaded.Manifest.TargetMarket;
             item.MarketLanguage = loaded.Manifest.Source?.Language ?? string.Empty;
+            UsedMomentsLog.FillSource(item, clip);
             item.IsSelected = true;
             matched++;
         }
@@ -1739,6 +1816,7 @@ private async void UploadSelectedVideos_Click(object sender, RoutedEventArgs e)
                 item.IsSelected = false;
                 _settings.LastUploadedPublishAt = item.PublishAt;
                 _settings.LastUploadedVideoId = uploaded.Id ?? string.Empty;
+                await LogScheduledClipAsync(item);
                 WriteLog($"Scheduled on YouTube: {item.FileName} ([https://youtu.be/](https://youtu.be/){uploaded.Id})");
             }
             catch (OperationCanceledException) when (_youtubeCts.IsCancellationRequested)
@@ -1885,6 +1963,7 @@ private async void AutoScheduleButton_Click(object sender, RoutedEventArgs e)
             {
                 var metadata = await VideoMetadataCodec.ReadAsync(item.FilePath);
                 metadataByPath[item.FilePath] = metadata;
+                UsedMomentsLog.ApplyMetadataSource(item, metadata);
                 if (string.IsNullOrWhiteSpace(item.TargetMarket)) item.TargetMarket = NormalizeMarket(metadata.TargetMarket);
                 if (string.IsNullOrWhiteSpace(item.MarketLanguage)) item.MarketLanguage = metadata.Language;
                 if (string.IsNullOrWhiteSpace(item.PublishDay)) item.PublishDay = metadata.Day;

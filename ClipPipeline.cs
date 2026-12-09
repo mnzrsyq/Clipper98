@@ -212,6 +212,7 @@ public sealed class ClipPipeline
                 metadataTitle: metadataTitle, metadataDescription: metadataDescription,
                 metadataDay: metadataDay, metadataSlot: metadataSlot,
                 metadataMarket: metadataMarket, metadataLanguage: metadataLanguage,
+                metadataSourceUrl: url, metadataSourceTitle: scan.Title, metadataSourceRanges: UsedMomentsLog.RangesOf(clip),
                 sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
         }
         catch
