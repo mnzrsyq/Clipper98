@@ -17,17 +17,89 @@ public sealed class YtDlpService
     private const string FormatSelector =
         "bestvideo[height>1080][height<=2160]+bestaudio/bestvideo[height<=1080][vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]";
 
+    // Jalur aman: hanya HLS/H.264 1080p. Dipakai ulang bila n-challenge YouTube gagal diselesaikan
+    // (format DASH 4K/AV1 jadi di-throttle atau HTTP 400) atau unduhan macet.
+    private const string SafeFormatSelector =
+        "bestvideo[height<=1080][vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]";
+
+    // Unduhan dianggap macet bila yt-dlp/FFmpeg tidak mengeluarkan satu baris pun selama ini.
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(12);
+    private static readonly SemaphoreSlim UpdateLock = new(1, 1);
+    private static bool _updateChecked;
+
+    // yt-dlp lama tidak mengenal --remote-components; setelah ditolak sekali, jangan dipakai lagi.
+    private static bool _remoteComponentsUnsupported;
+
     private static readonly Regex NumberPattern = new(@"\d+(?:[.,]\d+)?", RegexOptions.Compiled);
     private static readonly Regex FfmpegTime = new(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
     private static readonly Regex FfmpegSpeed = new(@"speed=\s*([\d.]+)x", RegexOptions.Compiled);
 
+    /// <summary>Argumen JS-challenge YouTube. Solver dari GitHub dipakai bila solver bawaan yt-dlp.exe sudah usang.</summary>
+    private static IEnumerable<string> ChallengeArgs() =>
+        _remoteComponentsUnsupported
+            ? ["--js-runtimes", "node"]
+            : ["--js-runtimes", "node", "--remote-components", "ejs:github"];
+
+    private static bool IsUnknownOption(ProcessResult result) =>
+        (result.Error + result.Output).Contains("no such option", StringComparison.OrdinalIgnoreCase)
+        && (result.Error + result.Output).Contains("remote-components", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Memperbarui yt-dlp.exe (paling lama sekali per 12 jam). Penyebab utama "n challenge solving failed":
+    /// yt-dlp lama tidak cocok dengan player YouTube terbaru. Kegagalan update diabaikan.
+    /// </summary>
+    public static async Task EnsureUpToDateAsync(CancellationToken ct)
+    {
+        if (_updateChecked) return;
+        await UpdateLock.WaitAsync(ct);
+        try
+        {
+            if (_updateChecked) return;
+            _updateChecked = true;
+            var ytdlp = ProcessRunner.FindTool("yt-dlp");
+            if (ytdlp is null) return;
+            var marker = Path.Combine(Path.GetDirectoryName(ytdlp)!, ".yt-dlp-update-check");
+            try
+            {
+                if (File.Exists(marker) && DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) < UpdateInterval) return;
+            }
+            catch { /* abaikan */ }
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(90));
+            try
+            {
+                var result = await ProcessRunner.RunAsync(ytdlp, ["-U", "--no-warnings"], cancellationToken: timeout.Token);
+                if (result.ExitCode == 0) File.WriteAllText(marker, DateTime.UtcNow.ToString("O"));
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* update terlalu lama; lanjut */ }
+            catch (OperationCanceledException) { throw; }
+            catch { /* offline atau exe tidak bisa menimpa dirinya; lanjut dengan versi sekarang */ }
+        }
+        finally { UpdateLock.Release(); }
+    }
+
+    private static async Task<ProcessResult> RunWithChallengeArgsAsync(
+        string ytdlp, Func<IEnumerable<string>, List<string>> buildArgs, string? workDir, CancellationToken ct)
+    {
+        var result = await ProcessRunner.RunAsync(ytdlp, buildArgs(ChallengeArgs()), workDir, cancellationToken: ct);
+        if (result.ExitCode != 0 && !_remoteComponentsUnsupported && IsUnknownOption(result))
+        {
+            _remoteComponentsUnsupported = true;
+            result = await ProcessRunner.RunAsync(ytdlp, buildArgs(ChallengeArgs()), workDir, cancellationToken: ct);
+        }
+        return result;
+    }
+
     public async Task<(string Title, double Duration)> GetInfoAsync(string url, CancellationToken ct)
     {
         var ytdlp = ProcessRunner.RequireTool("yt-dlp");
-        var result = await ProcessRunner.RunAsync(
+        await EnsureUpToDateAsync(ct);
+        var result = await RunWithChallengeArgsAsync(
             ytdlp,
-            ["--no-playlist", "--js-runtimes", "node", "--skip-download", "--dump-single-json", "--no-warnings", "--no-progress", url],
-            cancellationToken: ct);
+            js => [.. js, "--no-playlist", "--skip-download", "--dump-single-json", "--no-warnings", "--no-progress", url],
+            null, ct);
         if (result.ExitCode != 0) throw new InvalidOperationException("Could not read the video. " + result.LastLine);
 
         using var document = JsonDocument.Parse(result.Output);
@@ -46,11 +118,11 @@ public sealed class YtDlpService
         string url, string language, string workDir, CancellationToken ct)
     {
         var ytdlp = ProcessRunner.RequireTool("yt-dlp");
-        var info = await ProcessRunner.RunAsync(
+        await EnsureUpToDateAsync(ct);
+        var info = await RunWithChallengeArgsAsync(
             ytdlp,
-            ["--no-playlist", "--js-runtimes", "node", "--skip-download", "--dump-single-json", "--no-warnings", "--no-progress", url],
-            workDir,
-            cancellationToken: ct);
+            js => [.. js, "--no-playlist", "--skip-download", "--dump-single-json", "--no-warnings", "--no-progress", url],
+            workDir, ct);
         if (info.ExitCode != 0) throw new InvalidOperationException("Could not read the YouTube subtitle list. " + info.LastLine);
 
         using var document = JsonDocument.Parse(info.Output);
@@ -58,17 +130,17 @@ public sealed class YtDlpService
         if (choice is null) return null;
 
         var outputTemplate = Path.Combine(workDir, "youtube-subtitles.%(ext)s");
-        var args = new List<string>
-        {
-            "--no-playlist", "--js-runtimes", "node", "--skip-download", "--no-warnings", "--no-progress",
-            choice.IsAutomatic ? "--write-auto-subs" : "--write-subs",
-            "--sub-langs", choice.Language,
-            "--sub-format", "vtt/srt/best",
-            "--convert-subs", "vtt",
-            "-o", outputTemplate,
-            url
-        };
-        var result = await ProcessRunner.RunAsync(ytdlp, args, workDir, cancellationToken: ct);
+        var result = await RunWithChallengeArgsAsync(
+            ytdlp,
+            js => [.. js,
+                "--no-playlist", "--skip-download", "--no-warnings", "--no-progress",
+                choice.IsAutomatic ? "--write-auto-subs" : "--write-subs",
+                "--sub-langs", choice.Language,
+                "--sub-format", "vtt/srt/best",
+                "--convert-subs", "vtt",
+                "-o", outputTemplate,
+                url],
+            workDir, ct);
         if (result.ExitCode != 0) throw new InvalidOperationException("Could not download YouTube subtitles. " + result.LastLine);
 
         var subtitlePath = Directory.EnumerateFiles(workDir, "youtube-subtitles*.vtt").FirstOrDefault()
@@ -140,20 +212,27 @@ public sealed class YtDlpService
         Action<JobProgress> report, CancellationToken ct)
     {
         var ytdlp = ProcessRunner.RequireTool("yt-dlp");
+        await EnsureUpToDateAsync(ct);
         var sectionLength = Math.Max(1, end - start);
 
-        var args = new List<string>
-        {
-            "--no-playlist", "--js-runtimes", "node", "-N", "4", "--newline",
-            "--progress-template",
-            "download:CLIPPER|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress._downloaded_bytes_str)s",
-            "-f", FormatSelector,
-            "--download-sections", $"*{Seconds(start)}-{Seconds(end)}"
-        };
-        if (ForceKeyframesAtCuts) args.Add("--force-keyframes-at-cuts");
-        args.AddRange(["--merge-output-format", "mp4", "-o", destination, url]);
+        // Percobaan 1: selector lengkap (boleh 4K). Bila n-challenge gagal atau unduhan macet,
+        // percobaan 2 memakai jalur HLS 1080p yang terbukti stabil.
+        var (result, fallbackNeeded, stalled) = await RunDownloadAttemptAsync(
+            ytdlp, FormatSelector, allowEarlyAbort: true, url, start, end, destination, workDir, sectionLength, report, ct);
 
-        var result = await ProcessRunner.RunAsync(ytdlp, args, workDir, line => HandleLine(line, sectionLength, report), ct);
+        if (fallbackNeeded || stalled || (result.ExitCode != 0 && !File.Exists(destination)))
+        {
+            report(JobProgress.Stage(stalled
+                ? "Download stalled; retrying with the stable 1080p stream..."
+                : "YouTube challenge failed; retrying with the stable 1080p stream..."));
+            CleanupPartial(destination, workDir);
+            (result, _, stalled) = await RunDownloadAttemptAsync(
+                ytdlp, SafeFormatSelector, allowEarlyAbort: false, url, start, end, destination, workDir, sectionLength, report, ct);
+            if (stalled)
+                throw new InvalidOperationException(
+                    "The download stalled and was stopped. Check your internet connection and update yt-dlp.exe in the tools folder.");
+        }
+
         if (result.ExitCode != 0) throw new InvalidOperationException("Could not download the clip. " + result.Tail());
 
         var downloaded = File.Exists(destination) ? destination : Directory.EnumerateFiles(workDir, "*.mp4").FirstOrDefault()
@@ -163,6 +242,92 @@ public sealed class YtDlpService
         if (size < 20_000)
             throw new InvalidOperationException($"The download produced an empty file ({size} bytes). yt-dlp log: {result.Tail(8)}");
         return downloaded;
+    }
+
+    private async Task<(ProcessResult Result, bool ChallengeFailed, bool Stalled)> RunDownloadAttemptAsync(
+        string ytdlp, string formatSelector, bool allowEarlyAbort, string url, double start, double end,
+        string destination, string workDir, double sectionLength, Action<JobProgress> report, CancellationToken ct)
+    {
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var args = new List<string>(ChallengeArgs());
+            args.AddRange([
+                "--no-playlist", "-N", "4", "--newline",
+                "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5",
+                "--progress-template",
+                "download:CLIPPER|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress._downloaded_bytes_str)s",
+                "-f", formatSelector,
+                "--download-sections", $"*{Seconds(start)}-{Seconds(end)}"
+            ]);
+            if (ForceKeyframesAtCuts) args.Add("--force-keyframes-at-cuts");
+            args.AddRange(["--merge-output-format", "mp4", "-o", destination, url]);
+
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var lastActivity = Environment.TickCount64;
+            var challengeFailed = false;
+            var stalled = false;
+
+            void OnLine(string line)
+            {
+                Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
+                if (line.Contains("n challenge solving failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    challengeFailed = true;
+                    // Format DASH/4K tanpa n-challenge pasti di-throttle: batalkan sekarang, jangan menunggu menit-menit.
+                    if (allowEarlyAbort) attempt.Cancel();
+                }
+                HandleLine(line, sectionLength, report);
+            }
+
+            var watchdog = Task.Run(async () =>
+            {
+                while (!attempt.IsCancellationRequested)
+                {
+                    try { await Task.Delay(5000, attempt.Token); } catch (OperationCanceledException) { return; }
+                    if (Environment.TickCount64 - Interlocked.Read(ref lastActivity) > StallTimeout.TotalMilliseconds)
+                    {
+                        stalled = true;
+                        attempt.Cancel();
+                        return;
+                    }
+                }
+            });
+
+            ProcessResult result;
+            try
+            {
+                result = await ProcessRunner.RunAsync(ytdlp, args, workDir, OnLine, attempt.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Dibatalkan oleh kita sendiri (challenge gagal / macet), bukan oleh pengguna.
+                return (new ProcessResult(-1, string.Empty, "yt-dlp attempt aborted"), challengeFailed, stalled);
+            }
+            finally
+            {
+                attempt.Cancel();
+                try { await watchdog; } catch { /* abaikan */ }
+            }
+
+            if (result.ExitCode != 0 && !_remoteComponentsUnsupported && IsUnknownOption(result))
+            {
+                _remoteComponentsUnsupported = true;
+                continue;
+            }
+            return (result, challengeFailed, stalled);
+        }
+        throw new InvalidOperationException("yt-dlp rejected its command-line options.");
+    }
+
+    private static void CleanupPartial(string destination, string workDir)
+    {
+        try
+        {
+            foreach (var path in new[] { destination + ".part", destination + ".ytdl", destination })
+                if (File.Exists(path) && (path != destination || new FileInfo(path).Length <= 20_000)) File.Delete(path);
+            foreach (var part in Directory.EnumerateFiles(workDir, Path.GetFileName(destination) + "*.part")) File.Delete(part);
+        }
+        catch { /* file sedang dipakai; yt-dlp akan menimpanya */ }
     }
 
     private static void HandleLine(string line, double sectionLength, Action<JobProgress> report)
