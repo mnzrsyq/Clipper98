@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Clipper98;
@@ -193,6 +194,48 @@ public sealed class CompositeVoiceProfile
     [JsonPropertyName("volume_percent")]
     public int? VolumePercent { get; set; }
 
+    // Alias skema Gemini/SKILL: "engine": "edge-tts", "voice_id": "en-US-GuyNeural", "rate": "+10%".
+    [JsonPropertyName("engine")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Engine
+    {
+        get => null;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            Provider = value.Contains("edge", StringComparison.OrdinalIgnoreCase) ? "edge"
+                : value.Contains("fish", StringComparison.OrdinalIgnoreCase) ? "fish"
+                : value.Trim();
+        }
+    }
+
+    [JsonPropertyName("voice_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoiceId
+    {
+        get => null;
+        set { if (!string.IsNullOrWhiteSpace(value)) Voice = value.Trim(); }
+    }
+
+    [JsonPropertyName("rate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Rate
+    {
+        get => null;
+        set
+        {
+            if (value is not { } element) return;
+            double number;
+            if (element.ValueKind == JsonValueKind.Number) number = element.GetDouble();
+            else if (element.ValueKind == JsonValueKind.String
+                && double.TryParse(element.GetString()?.Replace("%", string.Empty).Trim(),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                number = parsed;
+            else return;
+            RatePercent = (int)Math.Clamp(Math.Round(number), -50, 100);
+        }
+    }
+
     [JsonPropertyName("original_volume_percent")]
     public int? OriginalVolumePercent { get; set; }
 
@@ -222,6 +265,23 @@ public sealed class CompositeSegment
 
     [JsonPropertyName("voice_over")]
     public string VoiceOver { get; set; } = string.Empty;
+
+    // Skema Gemini/SKILL memakai "vo_text" dan "pattern". Tanpa alias ini VO kosong dan layout selalu center_hero.
+    [JsonPropertyName("vo_text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoText
+    {
+        get => null;
+        set { if (!string.IsNullOrWhiteSpace(value)) VoiceOver = value; }
+    }
+
+    [JsonPropertyName("pattern")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Pattern
+    {
+        get => null;
+        set { if (!string.IsNullOrWhiteSpace(value)) LayoutMode = value.Trim(); }
+    }
 
     [JsonPropertyName("on_screen_text")]
     public string OnScreenText { get; set; } = string.Empty;
