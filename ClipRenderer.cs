@@ -22,7 +22,9 @@ public sealed class ClipRenderer
         var hasFrame = !preserveSourceAspectRatio && !string.IsNullOrWhiteSpace(framePngPath);
         var hasSubtitles = !string.IsNullOrWhiteSpace(assFile);
         var hasNarration = narrationTracks.Count > 0;
-        var sourceHasAudio = (await MediaProbe.ProbeAsync(source, ct)).HasAudio;
+        var sourceInfo = await MediaProbe.ProbeAsync(source, ct);
+        var sourceHasAudio = sourceInfo.HasAudio;
+        var highFps = sourceInfo.FrameRate is > 35;
         if (hasFrame && !File.Exists(framePngPath))
             throw new FileNotFoundException("File frame PNG yang dipilih tidak ditemukan.", framePngPath);
 
@@ -183,7 +185,7 @@ public sealed class ClipRenderer
         };
 
         var result = await FfmpegEncoderHelper.RunWithFallbackAsync(
-            ffmpeg, baseArgs, tailArgs, output, workDir, perf, progress, ct);
+            ffmpeg, baseArgs, tailArgs, output, workDir, perf, progress, ct, highFps);
         if (result.ExitCode != 0) throw new InvalidOperationException("Render video gagal. " + result.Tail());
     }
 
@@ -205,12 +207,13 @@ internal static class FfmpegEncoderHelper
         string workDir,
         RenderPerformanceOptions perf,
         IProgress<JobProgress>? progress,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool highFps = false)
     {
         var threads = perf.ResolveThreads().ToString(CultureInfo.InvariantCulture);
         var cpuPreset = string.IsNullOrWhiteSpace(perf.CpuPreset) ? "ultrafast" : perf.CpuPreset.Trim().ToLowerInvariant();
         var priority = perf.ResolveProcessPriority();
-        var candidates = BuildCandidates(perf.EncoderMode, cpuPreset, threads);
+        var candidates = BuildCandidates(perf.EncoderMode, cpuPreset, threads, highFps);
 
         ProcessResult lastResult = default;
         for (var i = 0; i < candidates.Count; i++)
@@ -256,16 +259,19 @@ internal static class FfmpegEncoderHelper
     }
 
     private static List<(string Key, string Label, string[] CodecArgs)> BuildCandidates(
-        string? encoderMode, string cpuPreset, string threads)
+        string? encoderMode, string cpuPreset, string threads, bool highFps)
     {
+        // Batas bitrate mengikuti rekomendasi upload YouTube: sekitar 8 Mbps untuk 30fps, 12 Mbps untuk 60fps.
+        var rate = highFps ? "12M" : "8M";
+        var buffer = highFps ? "24M" : "16M";
         var mode = (encoderMode ?? "auto").Trim().ToLowerInvariant();
         var cpu = ("cpu", $"CPU ({threads} threads, {cpuPreset})", new[]
         {
-            "-c:v", "libx264", "-profile:v", "high", "-preset", cpuPreset, "-crf", "18", "-threads", threads
+            "-c:v", "libx264", "-profile:v", "high", "-preset", cpuPreset, "-crf", "18", "-maxrate", rate, "-bufsize", buffer, "-threads", threads
         });
-        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "quality", "-b:v", "16M" });
-        var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[] { "-c:v", "h264_nvenc", "-preset", "p1", "-b:v", "16M" });
-        var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[] { "-c:v", "h264_qsv", "-preset", "veryfast", "-b:v", "16M" });
+        var amf = ("amf", "GPU AMD (h264_amf)", new[] { "-c:v", "h264_amf", "-quality", "quality", "-b:v", rate, "-maxrate", rate, "-bufsize", buffer });
+        var nvenc = ("nvenc", "GPU NVIDIA (h264_nvenc)", new[] { "-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", rate, "-maxrate", rate, "-bufsize", buffer });
+        var qsv = ("qsv", "GPU Intel QSV (h264_qsv)", new[] { "-c:v", "h264_qsv", "-preset", "medium", "-b:v", rate, "-maxrate", rate, "-bufsize", buffer });
 
         return mode switch
         {
@@ -279,7 +285,7 @@ internal static class FfmpegEncoderHelper
                 "nvenc" => [nvenc, cpu],
                 "qsv" => [qsv, cpu],
                 "none" => [cpu],
-                _ => [amf, nvenc, qsv, cpu]
+                _ => [qsv, amf, nvenc, cpu]
             }
         };
     }

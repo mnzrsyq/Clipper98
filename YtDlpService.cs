@@ -12,8 +12,10 @@ public sealed class YtDlpService
     // Catatan: tanpa ini, awal klip bisa mundur sampai satu keyframe dari titik yang diminta.
     private static readonly bool ForceKeyframesAtCuts = false;
 
+    // 2160p dipilih dulu kalau ada (hanya tersedia sebagai DASH VP9/AV1, bukan HLS), lalu jalur HLS 1080p yang lama.
+    // fps tidak dibatasi supaya fps sumber dipertahankan.
     private const string FormatSelector =
-        "bestvideo[height<=1080][fps<=30][vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][fps<=30][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][fps<=30][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][fps<=30]";
+        "bestvideo[height>1080][height<=2160]+bestaudio/bestvideo[height<=1080][vcodec^=avc1][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][protocol^=m3u8]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080]";
 
     private static readonly Regex NumberPattern = new(@"\d+(?:[.,]\d+)?", RegexOptions.Compiled);
     private static readonly Regex FfmpegTime = new(@"time=(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);

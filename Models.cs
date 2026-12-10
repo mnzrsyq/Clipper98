@@ -477,6 +477,12 @@ public sealed class CaptionStyle
     public int MaxLines { get; set; } = 2;
     public string TextCase { get; set; } = "sentence";
     public string AnimationPreset { get; set; } = "highlight";
+    // Tampilan lanjutan untuk preset baru. Nilai default = perilaku lama.
+    public string OutlineColor { get; set; } = string.Empty;   // kosong = hitam
+    public string ShadowColor { get; set; } = string.Empty;    // kosong = hitam setengah transparan
+    public int ShadowDepth { get; set; }                       // 0 = 3 (nilai lama)
+    public double SoftBlur { get; set; } = -1;                 // -1 = lama (blur3 bila shadow/glow aktif), 0 = tajam
+    public bool NeonGlow { get; set; }
 }
 
 public sealed class SubtitleStylePreset

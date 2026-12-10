@@ -2756,6 +2756,7 @@ private static void ValidateFramePng(string path)
 private void PresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
 {
     if (_updatingClipControls || !IsLoaded) return;
+    _look = new CaptionStyle();
     if (PresetBox.SelectedItem is ComboBoxItem selected
         && selected.Tag?.ToString() is { } tag
         && tag.StartsWith("saved:", StringComparison.Ordinal))
@@ -2771,6 +2772,13 @@ private void PresetBox_SelectionChanged(object sender, SelectionChangedEventArgs
     }
     else switch (PresetBox.SelectedIndex)
     {
+        case >= 3 and <= 7:
+        {
+            var builtin = BuiltinStyle(PresetBox.SelectedIndex);
+            ApplyCaptionStyle(builtin);
+            SetCombo(FontStyleBox, builtin.FontBold ? "bold" : "regular");
+            break;
+        }
         case 1:
             SetFontFamily("Segoe UI"); SetCombo(FontStyleBox, "bold"); SetCombo(TextColorBox, "White"); FontSizeSlider.Value = 80; OutlineSlider.Value = 3; SetCombo(AnimationStyleBox, "none"); break;
         case 2:
@@ -2804,6 +2812,11 @@ private void LoadSavedSubtitlePresets(string? selectName = null)
     PresetBox.Items.Add(new ComboBoxItem { Content = "CapCut Default (100px, Highlight)", Tag = "builtin:0" });
     PresetBox.Items.Add(new ComboBoxItem { Content = "Clean Classic (80px, Static)", Tag = "builtin:1" });
     PresetBox.Items.Add(new ComboBoxItem { Content = "Big Bold (120px, Highlight)", Tag = "builtin:2" });
+    PresetBox.Items.Add(new ComboBoxItem { Content = "Hormozi Pop (Montserrat ExtraBold)", Tag = "builtin:3" });
+    PresetBox.Items.Add(new ComboBoxItem { Content = "Beast Yellow (Anton)", Tag = "builtin:4" });
+    PresetBox.Items.Add(new ComboBoxItem { Content = "Pill Box (Poppins ExtraBold)", Tag = "builtin:5" });
+    PresetBox.Items.Add(new ComboBoxItem { Content = "Clean Minimal (Poppins SemiBold)", Tag = "builtin:6" });
+    PresetBox.Items.Add(new ComboBoxItem { Content = "Neon Edge (Archivo Black)", Tag = "builtin:7" });
     foreach (var preset in _settings.SubtitlePresets.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
     {
         PresetBox.Items.Add(new ComboBoxItem { Content = $"[Saved] {preset.Name}", Tag = "saved:" + preset.Name });
@@ -2871,8 +2884,54 @@ private void SubtitlePresetBox_SelectionChanged(object sender, SelectionChangedE
     ScheduleThumbnailPreview();
 }
 
+// Tampilan lanjutan yang tidak punya kontrol sendiri di UI (outline berwarna, shadow keras, neon). Default = perilaku lama.
+private CaptionStyle _look = new();
+
+private static CaptionStyle AdvancedLookOf(CaptionStyle style) => new()
+{
+    ShadowEnabled = style.ShadowEnabled,
+    OutlineColor = style.OutlineColor,
+    ShadowColor = style.ShadowColor,
+    ShadowDepth = style.ShadowDepth,
+    SoftBlur = style.SoftBlur,
+    NeonGlow = style.NeonGlow,
+    AnimationPreset = style.AnimationPreset
+};
+
+private static CaptionStyle BuiltinStyle(int index) => index switch
+{
+    3 => new CaptionStyle
+    {
+        FontName = "Montserrat ExtraBold", FontBold = false, FontSize = 120, TextColor = "#FFFFFF", HighlightColor = "#00E676",
+        HighlightMode = "color", Outline = 10, ShadowEnabled = false, SoftBlur = 0, TextCase = "uppercase", AnimationPreset = "pop"
+    },
+    4 => new CaptionStyle
+    {
+        FontName = "Anton", FontBold = false, FontSize = 120, LetterSpacing = 1, TextColor = "#FFD60A", HighlightColor = "#FFFFFF",
+        HighlightMode = "color", Outline = 10, ShadowEnabled = true, ShadowDepth = 8, ShadowColor = "#000000", SoftBlur = 0,
+        TextCase = "uppercase", AnimationPreset = "slam"
+    },
+    5 => new CaptionStyle
+    {
+        FontName = "Poppins ExtraBold", FontBold = false, FontSize = 105, TextColor = "#FFFFFF", HighlightColor = "#7C3AED",
+        HighlightMode = "box", Outline = 3, ShadowEnabled = false, SoftBlur = 0, TextCase = "sentence", AnimationPreset = "karaoke-box"
+    },
+    6 => new CaptionStyle
+    {
+        FontName = "Poppins SemiBold", FontBold = false, FontSize = 92, TextColor = "#FFFFFF", HighlightColor = "#FFD60A",
+        HighlightMode = "color", Outline = 4, ShadowEnabled = true, ShadowDepth = 3, SoftBlur = 2.5, TextCase = "sentence", AnimationPreset = "fade-slide"
+    },
+    _ => new CaptionStyle
+    {
+        FontName = "Archivo Black", FontBold = false, FontSize = 105, LetterSpacing = 1, TextColor = "#FFFFFF", HighlightColor = "#00F0FF",
+        HighlightMode = "color", Outline = 7, OutlineColor = "#FF2FB9", ShadowEnabled = false, SoftBlur = 0.8, NeonGlow = true,
+        TextCase = "uppercase", AnimationPreset = "pop"
+    }
+};
+
 private void ApplyCaptionStyle(CaptionStyle style)
 {
+    _look = AdvancedLookOf(style);
     var font = FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault(option =>
         !string.IsNullOrWhiteSpace(style.FontFilePath)
         && string.Equals(option.FilePath, style.FontFilePath, StringComparison.OrdinalIgnoreCase));
@@ -3040,7 +3099,12 @@ private static CaptionStyle CopyStyle(CaptionStyle style) => new()
     PositionY = style.PositionY,
     MaxLines = style.MaxLines,
     TextCase = style.TextCase,
-    AnimationPreset = style.AnimationPreset
+    AnimationPreset = style.AnimationPreset,
+    OutlineColor = style.OutlineColor,
+    ShadowColor = style.ShadowColor,
+    ShadowDepth = style.ShadowDepth,
+    SoftBlur = style.SoftBlur,
+    NeonGlow = style.NeonGlow
 };
 
 private void StyleControl_Changed(object sender, RoutedEventArgs e)
@@ -3072,7 +3136,14 @@ private CaptionStyle ReadStyle() => new()
     PositionY = (int)(PositionYSlider?.Value ?? 1420),
     MaxLines = int.TryParse(SelectedText(MaxLinesBox, "2"), out var lines) ? lines : 2,
     WordByWord = SelectedText(MaxLinesBox, "2") == "word",
-    TextCase = SelectedText(TextCaseBox, "sentence")
+    TextCase = SelectedText(TextCaseBox, "sentence"),
+    ShadowEnabled = _look.ShadowEnabled,
+    OutlineColor = _look.OutlineColor,
+    ShadowColor = _look.ShadowColor,
+    ShadowDepth = _look.ShadowDepth,
+    SoftBlur = _look.SoftBlur,
+    NeonGlow = _look.NeonGlow,
+    AnimationPreset = _look.AnimationPreset
 };
 
 private TtsOptions ReadTtsOptions() => new()
