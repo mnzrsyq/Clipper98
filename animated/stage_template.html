@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; padding: 0; width: __W__px; height: __H__px; overflow: hidden; background: #0F172A; }
+  canvas { position: absolute; left: 0; top: 0; width: __W__px; height: __H__px; }
+</style>
+<script src="kit_studio_v3.js"></script>
+</head>
+<body>
+<canvas id="gl" width="__W__" height="__H__"></canvas>
+<canvas id="hud" width="__W__" height="__H__"></canvas>
+<script>
+__THREE__
+</script>
+<script>
+__ADDONS__
+</script>
+<script>
+__KIT_RUNTIME__
+</script>
+<script>
+__KIT_V2__
+</script>
+<script>
+(function () {
+  var PAYLOAD = __PAYLOAD__;
+  var W = PAYLOAD.width, H = PAYLOAD.height;
+  var RP = PAYLOAD.video.render || {};
+  var glCanvas = document.getElementById("gl");
+  var hudCanvas = document.getElementById("hud");
+  var hctx = hudCanvas.getContext("2d");
+  window.__ready = false;
+
+  var renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  window.__CLIPPER_RENDERER__ = renderer;
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = RP.tonemap === false ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = RP.exposure || 1.0;
+  renderer.shadowMap.enabled = RP.shadows !== false;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  var scene = new THREE.Scene();
+  var root = new THREE.Group();
+  scene.add(root);
+  var camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 700);
+  camera.position.set(0, 1.6, 8);
+  camera.lookAt(0, 1, 0);
+
+  // ---- lampu dasar: hemisphere + matahari ber-bayangan (bisa diatur lewat KIT.sun)
+  var hemi = new THREE.HemisphereLight(0xcfe6ff, 0x7b8796, 0.55);
+  var sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+  var sunDir = new THREE.Vector3(0.45, 0.8, 0.5).normalize();
+  sun.castShadow = renderer.shadowMap.enabled;
+  sun.shadow.mapSize.set(RP.shadowRes || 2048, RP.shadowRes || 2048);
+  var sc = sun.shadow.camera; sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 160;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.07; sun.shadow.radius = 3;
+  scene.add(hemi, sun, sun.target);
+
+  // ---- post-processing: MSAA -> bloom -> grade
+  var rt = new THREE.WebGLMultisampleRenderTarget(W, H, { encoding: THREE.sRGBEncoding });
+  rt.samples = RP.msaa === undefined ? 4 : RP.msaa;
+  rt.texture.encoding = THREE.sRGBEncoding;
+  var composer = new THREE.EffectComposer(renderer, rt);
+  composer.setPixelRatio(1); composer.setSize(W, H);
+  var renderPass = new THREE.RenderPass(scene, camera);
+  composer.addPass(renderPass);
+  var bloom = new THREE.UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), RP.bloom === undefined ? 0.3 : RP.bloom, 0.5, 0.94);
+  if (RP.bloom !== 0) composer.addPass(bloom);
+  var GradeShader = {
+    uniforms: {
+      tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: RP.vignette === undefined ? 0.28 : RP.vignette },
+      saturation: { value: 1.06 }, contrast: { value: 1.05 }, grain: { value: 0.018 }, tint: { value: new THREE.Vector3(1, 1, 1) }
+    },
+    vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+    fragmentShader: [
+      "uniform sampler2D tDiffuse; uniform float time,vignette,saturation,contrast,grain; uniform vec3 tint; varying vec2 vUv;",
+      "float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233))+time)*43758.5453); }",
+      "void main(){",
+      "  vec3 c = texture2D(tDiffuse, vUv).rgb * tint;",
+      "  float l = dot(c, vec3(0.2126,0.7152,0.0722));",
+      "  c = mix(vec3(l), c, saturation);",
+      "  c = (c - 0.5) * contrast + 0.5;",
+      "  vec2 q = vUv - 0.5; float v = 1.0 - dot(q*vec2(1.0,0.75), q*vec2(1.0,0.75)) * vignette * 2.4;",
+      "  c *= clamp(v, 0.0, 1.0);",
+      "  c += (hash(vUv*1000.0) - 0.5) * grain;",
+      "  gl_FragColor = vec4(clamp(c,0.0,1.0), 1.0);",
+      "}"
+    ].join("\n")
+  };
+  var gradePass = new THREE.ShaderPass(GradeShader);
+  composer.addPass(gradePass);
+
+  var ASSETS = {};
+  var KIT = buildKIT(THREE, scene, root, camera);
+  window.scene = scene;
+  window.root = root;
+  window.camera = camera;
+  if (window.KIT) Object.keys(window.KIT).forEach(function (key) {
+    if (KIT[key] === undefined) KIT[key] = window.KIT[key];
+  });
+  KIT.light = {
+    hemi: hemi, sun: sun, dir: sunDir,
+    set: function (o) {
+      o = o || {};
+      if (o.dir) { sunDir.fromArray(o.dir).normalize(); }
+      if (o.color !== undefined) sun.color.copy(KIT.col(o.color));
+      if (o.intensity !== undefined) sun.intensity = o.intensity;
+      if (o.sky !== undefined) hemi.color.copy(KIT.col(o.sky));
+      if (o.ground !== undefined) hemi.groundColor.copy(KIT.col(o.ground));
+      if (o.hemi !== undefined) hemi.intensity = o.hemi;
+    }
+  };
+  var ctx = { renderer: renderer, composer: composer, bloom: bloom, grade: gradePass, assets: ASSETS, timeline: PAYLOAD.timeline };
+  buildKITv2(THREE, scene, root, camera, KIT, ctx);
+  KIT.light.set({ dir: [0.45, 0.8, 0.5] });
+
+  var updateScene = null;
+  function loadAssets() {
+    var list = PAYLOAD.assets || [];
+    return Promise.all(list.map(function (a) {
+      return new Promise(function (resolve) {
+        new THREE.GLTFLoader().load(a.url, function (g) {
+          ASSETS[a.name.toLowerCase()] = g.scene; resolve();
+        }, undefined, function (e) { console.warn("[ASSET] gagal memuat " + a.name + ": " + e); resolve(); });
+      });
+    }));
+  }
+
+  function drawSubtitles(t) {
+    hctx.clearRect(0, 0, W, H);
+    var style = PAYLOAD.video.subtitle_style || "pop3";
+    var beats = PAYLOAD.timeline.beats;
+    var activeChunk = null;
+    for (var b = 0; b < beats.length && !activeChunk; b++) {
+      var chunks = beats[b].chunks;
+      for (var c = 0; c < chunks.length; c++) {
+        if (t >= chunks[c].start - 0.03 && t <= chunks[c].end + 0.08) { activeChunk = chunks[c]; break; }
+      }
+    }
+    if (PAYLOAD.watermark) {
+      hctx.save();
+      hctx.font = "700 28px 'Segoe UI', sans-serif";
+      hctx.textAlign = "center";
+      hctx.fillStyle = "rgba(255,255,255,0.42)";
+      hctx.strokeStyle = "rgba(15,23,42,0.55)";
+      hctx.lineWidth = 5;
+      hctx.strokeText(PAYLOAD.watermark, W / 2, 74);
+      hctx.fillText(PAYLOAD.watermark, W / 2, 74);
+      hctx.restore();
+    }
+    if (!activeChunk) return;
+
+    if (style === "word") {
+      var words = activeChunk.words, cur = words[0];
+      for (var i = 0; i < words.length; i++) if (t >= words[i].start - 0.04) cur = words[i];
+      var txt = cur.text.replace(/[.,!?;:]+$/, "").toUpperCase();
+      var fs = 92;
+      hctx.font = "900 " + fs + "px 'Arial Rounded MT Bold','Nunito','Segoe UI',sans-serif";
+      hctx.textAlign = "center"; hctx.textBaseline = "middle"; hctx.lineJoin = "round";
+      var pop = 1.0 + 0.10 * Math.sin(Math.min(1, Math.max(0, (t - cur.start) / 0.12)) * Math.PI);
+      var col = cur.role === "coral" ? "#FB7185" : (cur.role === "yellow" ? "#FACC15" : "#FFFFFF");
+      hctx.save(); hctx.translate(W / 2, H * 0.74); hctx.scale(pop, pop);
+      hctx.lineWidth = 20; hctx.strokeStyle = "#0B1020"; hctx.strokeText(txt, 0, 0);
+      hctx.fillStyle = col; hctx.fillText(txt, 0, 0);
+      hctx.restore();
+      return;
+    }
+
+    var fontSize = 74;
+    hctx.font = "900 " + fontSize + "px 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif";
+    hctx.textBaseline = "middle"; hctx.lineJoin = "round"; hctx.lineCap = "round";
+    var words2 = activeChunk.words, spaceW = 22, totalW = 0, widths = [];
+    for (var i2 = 0; i2 < words2.length; i2++) {
+      var m = hctx.measureText(words2[i2].text.toUpperCase());
+      widths.push(m.width); totalW += m.width + (i2 > 0 ? spaceW : 0);
+    }
+    var lines = [];
+    if (totalW > W - 130 && words2.length >= 2) {
+      var mid = Math.ceil(words2.length / 2);
+      lines.push(words2.slice(0, mid)); lines.push(words2.slice(mid));
+    } else lines.push(words2);
+    var baseY = H * 0.77, lineHeight = 88;
+    for (var l = 0; l < lines.length; l++) {
+      var lw2 = 0, lWidths = [], lineWords = lines[l];
+      for (var j = 0; j < lineWords.length; j++) {
+        var wm = hctx.measureText(lineWords[j].text.toUpperCase()).width;
+        lWidths.push(wm); lw2 += wm + (j > 0 ? spaceW : 0);
+      }
+      var curX = (W - lw2) * 0.5, curY = baseY + (l - (lines.length - 1) * 0.5) * lineHeight;
+      for (var k = 0; k < lineWords.length; k++) {
+        var item = lineWords[k], txt2 = item.text.toUpperCase();
+        var active = (t >= item.start - 0.04 && t <= item.end + 0.08);
+        var popScale = active ? (1.0 + 0.09 * Math.sin(Math.min(1, (t - item.start) / 0.16) * Math.PI)) : 1.0;
+        var fillHex = "#FFFFFF";
+        if (item.role === "coral") fillHex = "#FB7185"; else if (item.role === "yellow" || active) fillHex = "#FACC15";
+        hctx.save(); hctx.translate(curX + lWidths[k] * 0.5, curY); hctx.scale(popScale, popScale);
+        hctx.shadowColor = "rgba(2, 6, 23, 0.75)"; hctx.shadowBlur = 14; hctx.shadowOffsetY = 6;
+        hctx.strokeStyle = "#0F172A"; hctx.lineWidth = 18; hctx.strokeText(txt2, -lWidths[k] * 0.5, 0);
+        hctx.shadowColor = "transparent"; hctx.fillStyle = fillHex; hctx.fillText(txt2, -lWidths[k] * 0.5, 0);
+        hctx.restore();
+        curX += lWidths[k] + spaceW;
+      }
+    }
+  }
+
+  var outCanvas = document.createElement("canvas");
+  outCanvas.width = W; outCanvas.height = H;
+  var octx = outCanvas.getContext("2d");
+
+  window.__renderFrame = function (t) {
+    window.__CUR_TIME__ = t;
+    var beats = PAYLOAD.timeline.beats, beatIdx = 0;
+    for (var i = 0; i < beats.length; i++) if (t >= beats[i].start) beatIdx = i;
+    var bObj = beats[beatIdx];
+    var beatT = Math.max(0, t - bObj.start);
+    var isLast = (beatIdx === beats.length - 1);
+    var isSpeaking = (t >= bObj.start && t <= bObj.speak_end);
+    if (window.KIT && typeof window.KIT._beginFrame === "function") window.KIT._beginFrame();
+    if (typeof updateScene === "function") updateScene(t, beatIdx, beatT, isLast, isSpeaking);
+    KIT.v2.postFrame(t);
+    composer.render();
+    drawSubtitles(t);
+    octx.clearRect(0, 0, W, H);
+    octx.drawImage(glCanvas, 0, 0);
+    octx.drawImage(hudCanvas, 0, 0);
+    return outCanvas.toDataURL("image/png").split(",")[1];
+  };
+  window.__getSfxEvents = function () { return window.__SFX_EVENTS__; };
+
+  loadAssets().then(function () {
+    var factory = new Function("THREE", "scene", "root", "camera", "data", "smoothstep", "KIT", PAYLOAD.video.scene_js);
+    updateScene = factory(THREE, scene, root, camera, PAYLOAD.video, smoothstep, KIT);
+    window.__ready = true;
+  }).catch(function (e) { window.__error = String(e && e.stack || e); window.__ready = true; });
+})();
+</script>
+</body>
+</html>

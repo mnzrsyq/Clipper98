@@ -52,6 +52,19 @@
       </DrawingImage.Drawing>
     </DrawingImage>
 
+    <DrawingImage x:Key="FlaskIcon">
+      <DrawingImage.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#202020" Geometry="M 8,2 h 16 v 2 h -16 Z M 10,4 h 2 v 2 h -2 Z M 20,4 h 2 v 2 h -2 Z M 10,6 h 2 v 2 h -2 Z M 20,6 h 2 v 2 h -2 Z M 10,8 h 2 v 2 h -2 Z M 20,8 h 2 v 2 h -2 Z M 10,10 h 2 v 2 h -2 Z M 20,10 h 2 v 2 h -2 Z M 8,12 h 4 v 2 h -4 Z M 20,12 h 4 v 2 h -4 Z M 8,14 h 2 v 2 h -2 Z M 22,14 h 2 v 2 h -2 Z M 6,16 h 4 v 2 h -4 Z M 22,16 h 4 v 2 h -4 Z M 6,18 h 2 v 2 h -2 Z M 24,18 h 2 v 2 h -2 Z M 4,20 h 4 v 2 h -4 Z M 24,20 h 4 v 2 h -4 Z M 4,22 h 2 v 2 h -2 Z M 26,22 h 2 v 2 h -2 Z M 2,24 h 4 v 2 h -4 Z M 26,24 h 4 v 2 h -4 Z M 2,26 h 2 v 2 h -2 Z M 28,26 h 2 v 2 h -2 Z M 2,28 h 28 v 2 h -28 Z" />
+          <GeometryDrawing Brush="#ECE9D8" Geometry="M 14,4 h 6 v 2 h -6 Z M 14,6 h 6 v 2 h -6 Z M 14,8 h 6 v 2 h -6 Z M 12,10 h 8 v 2 h -8 Z M 12,12 h 8 v 2 h -8 Z M 12,14 h 10 v 2 h -10 Z M 12,16 h 10 v 2 h -10 Z" />
+          <GeometryDrawing Brush="#56CCF2" Geometry="M 8,20 h 8 v 2 h -8 Z M 18,20 h 6 v 2 h -6 Z M 6,22 h 6 v 2 h -6 Z M 14,22 h 12 v 2 h -12 Z M 6,24 h 12 v 2 h -12 Z M 20,24 h 6 v 2 h -6 Z" />
+          <GeometryDrawing Brush="#9BE3FA" Geometry="M 8,18 h 16 v 2 h -16 Z" />
+          <GeometryDrawing Brush="#2B5B84" Geometry="M 4,26 h 24 v 2 h -24 Z" />
+          <GeometryDrawing Brush="#FFFFFF" Geometry="M 12,4 h 2 v 2 h -2 Z M 12,6 h 2 v 2 h -2 Z M 12,8 h 2 v 2 h -2 Z M 10,14 h 2 v 2 h -2 Z M 10,16 h 2 v 2 h -2 Z M 16,20 h 2 v 2 h -2 Z M 12,22 h 2 v 2 h -2 Z M 18,24 h 2 v 2 h -2 Z" />
+        </DrawingGroup>
+      </DrawingImage.Drawing>
+    </DrawingImage>
+
     <Style x:Key="ModeIconButtonStyle" TargetType="ToggleButton">
       <Setter Property="Width" Value="44" />
       <Setter Property="Height" Value="36" />
