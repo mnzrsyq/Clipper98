@@ -37,6 +37,10 @@
                         ToolTip="Thumbnail" AutomationProperties.Name="Thumbnail">
             <Image Source="{StaticResource PolaroidIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
           </ToggleButton>
+          <ToggleButton x:Name="AnimatedModeButton" Style="{StaticResource ModeIconButtonStyle}" Click="WorkspaceMode_Click"
+                        ToolTip="Animated 3D Lab" AutomationProperties.Name="Animated">
+            <Image Source="{StaticResource FlaskIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
+          </ToggleButton>
           <ToggleButton x:Name="YouTubeModeButton" Style="{StaticResource ModeIconButtonStyle}" Margin="0" Click="WorkspaceMode_Click"
                         ToolTip="Publisher" AutomationProperties.Name="Publisher">
             <Image Source="{StaticResource YouTubeIcon}" Width="22" Height="22" SnapsToDevicePixels="True" />
@@ -357,6 +361,71 @@
         </Grid>
       </GroupBox>
 
+      <GroupBox x:Name="AnimatedWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="ANIMATED 3D LAB" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">
+        <Grid Margin="4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.7*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="1*" MinWidth="300" />
+          </Grid.ColumnDefinitions>
+
+          <GroupBox Grid.Column="0" Header="VIDEO QUEUE" Background="{DynamicResource WindowBrush}">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
+                <Button x:Name="AnimatedImportButton" DockPanel.Dock="Left" Content="IMPORT JOB (.PY)" Padding="10,4" Click="AnimatedImport_Click" ToolTip="Select a job file that contains VIDEOS = [ ... ]" />
+                <Button x:Name="AnimatedClearButton" DockPanel.Dock="Left" Content="CLEAR" Padding="10,4" Margin="6,0,0,0" IsEnabled="False" Click="AnimatedClear_Click" />
+                <TextBlock x:Name="AnimatedJobPathText" Text="No job file imported." Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <DataGrid x:Name="AnimatedQueueGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                        CanUserSortColumns="False" SelectionMode="Extended" SelectionUnit="FullRow" HeadersVisibility="Column" RowHeaderWidth="0" MinHeight="180"
+                        BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource InputBrush}" Foreground="{DynamicResource InputTextBrush}"
+                        CellEditEnding="AnimatedQueueGrid_CellEditEnding">
+                <DataGrid.Columns>
+                  <DataGridCheckBoxColumn Header="RENDER" Binding="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="64" />
+                  <DataGridTextColumn Header="NO." Binding="{Binding Number}" Width="48" IsReadOnly="True" />
+                  <DataGridTextColumn Header="VIDEO TITLE" Binding="{Binding Title}" Width="2*" IsReadOnly="True" />
+                  <DataGridTextColumn Header="VOICE TTS" Binding="{Binding Voice}" Width="1.2*" IsReadOnly="True" />
+                  <DataGridTextColumn Header="BEATS" Binding="{Binding BeatCount}" Width="58" IsReadOnly="True" />
+                  <DataGridTextColumn Header="STATUS" Binding="{Binding Status}" Width="1.1*" IsReadOnly="True" />
+                </DataGrid.Columns>
+              </DataGrid>
+              <TextBlock x:Name="AnimatedEmptyText" Grid.Row="1" Text="Import a job .py file (VIDEOS = [ ... ]) to fill the queue." TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" TextAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" IsHitTestVisible="False" />
+              <TextBlock x:Name="AnimatedSummaryText" Grid.Row="2" Text="0 videos" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,5,0,0" />
+            </Grid>
+          </GroupBox>
+
+          <GroupBox Grid.Column="2" Header="SETTINGS" Background="{DynamicResource WindowBrush}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="6">
+                <TextBlock Text="CHANNEL WATERMARK" FontWeight="Bold" Margin="0,0,0,3" />
+                <TextBox x:Name="AnimatedWatermarkBox" ToolTip="Example: @ChannelName. Leave empty for no watermark." TextChanged="AnimatedSetting_Changed" />
+                <TextBlock Text="Optional. Leave empty for no watermark." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" Margin="0,2,0,0" />
+                <TextBlock Text="DEFAULT VOICE (EDGE-TTS)" FontWeight="Bold" Margin="0,10,0,3" />
+                <ComboBox x:Name="AnimatedVoiceBox" SelectionChanged="AnimatedVoice_Changed" SelectedIndex="0">
+                  <ComboBoxItem Content="id-ID-ArdiNeural · male" Tag="id-ID-ArdiNeural" />
+                  <ComboBoxItem Content="id-ID-GadisNeural · female" Tag="id-ID-GadisNeural" />
+                </ComboBox>
+                <TextBlock Text="Used when a video in the job file does not set its own voice. Edge-TTS only; it needs an internet connection." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <CheckBox x:Name="AnimatedAutoPublishCheckBox" Content="Auto-send finished videos to the Publisher queue" Margin="0,12,0,0" Click="AnimatedSetting_Changed" />
+                <TextBlock Text="Google Drive upload is not part of this app. Finished videos are queued in the Publisher tab for YouTube." FontSize="10" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <Border Background="{DynamicResource FaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="8" Margin="0,12,0,0">
+                  <StackPanel>
+                    <TextBlock Text="HOW IT WORKS" FontWeight="Bold" />
+                    <TextBlock Text="Each sentence is voiced with Edge-TTS, measured with ffprobe into timeline.json, then the 3D scenes (Three.js in headless Chromium, 1080x1920 at 30 fps) and burned-in subtitles follow that timeline. Output: .mp4 files plus METADATA_KONTEN.md in the output folder." TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" />
+                    <TextBlock Text="The first run installs Python, edge-tts, Playwright and Chromium (about 200 MB)." TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" Margin="0,5,0,0" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
+          </GroupBox>
+        </Grid>
+      </GroupBox>
+
       <GroupBox x:Name="YouTubeWorkspacePanel" Grid.Column="0" Grid.ColumnSpan="5" Header="YOUTUBE PUBLISHING" Background="{DynamicResource WindowBrush}" Visibility="Collapsed">
         <Grid>
           <Grid.RowDefinitions>
@@ -509,6 +578,22 @@
         </StackPanel>
         <Button x:Name="OpenFolderButton" Grid.Column="1" Content="OPEN FOLDER" Margin="8,17,0,0" Height="32" Click="OpenFolderButton_Click" />
         <Button x:Name="RenderButton" Grid.Column="2" Content="RENDER" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" Click="RenderButton_Click" IsEnabled="False" />
+      </Grid>
+    </Border>
+
+    <Border x:Name="AnimatedFooter" Grid.Row="4" Background="{DynamicResource WindowBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="9" Margin="0,8,0,0" Visibility="Collapsed">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="125" /><ColumnDefinition Width="100" /><ColumnDefinition Width="155" /></Grid.ColumnDefinitions>
+        <StackPanel>
+          <TextBlock Text="OUTPUT FOLDER" FontWeight="Bold" />
+          <DockPanel Margin="0,3,8,0">
+            <Button x:Name="AnimatedBrowseButton" DockPanel.Dock="Right" Content="BROWSE" Width="75" Margin="6,0,0,0" Click="AnimatedBrowse_Click" />
+            <TextBox x:Name="AnimatedOutputBox" IsReadOnly="True" />
+          </DockPanel>
+        </StackPanel>
+        <Button x:Name="AnimatedOpenFolderButton" Grid.Column="1" Content="OPEN FOLDER" Margin="8,17,0,0" Height="32" Click="AnimatedOpenFolder_Click" />
+        <Button x:Name="AnimatedStopButton" Grid.Column="2" Content="STOP" Margin="8,17,0,0" Height="32" IsEnabled="False" Click="AnimatedStop_Click" />
+        <Button x:Name="AnimatedStartButton" Grid.Column="3" Content="START RENDER" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Margin="8,17,0,0" Height="32" IsEnabled="False" Click="AnimatedStart_Click" />
       </Grid>
     </Border>
 

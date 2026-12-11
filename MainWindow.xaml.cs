@@ -99,8 +99,10 @@ public MainWindow()
     SetCombo(OpeningIntroModeBox, "none");
     ThumbnailVoEnabledCheckBox.IsChecked = _settings.EnableColdOpenVo;
     FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
+    InitializeAnimatedTab();
     Closing += (_, _) =>
     {
+        ShutdownAnimatedTab();
         SaveEditorAndThumbnailPreferences();
     };
     Loaded += (_, _) =>
@@ -964,13 +966,14 @@ private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
     Process.Start(new ProcessStartInfo { FileName = OutputBox.Text, UseShellExecute = true });
 }
 
-private enum WorkspaceTab { Editor, Thumbnail, Publisher }
+private enum WorkspaceTab { Editor, Thumbnail, Animated, Publisher }
 
 private void WorkspaceMode_Click(object sender, RoutedEventArgs e)
 {
     var tab = sender switch
     {
         var button when ReferenceEquals(button, ThumbnailModeButton) => WorkspaceTab.Thumbnail,
+        var button when ReferenceEquals(button, AnimatedModeButton) => WorkspaceTab.Animated,
         var button when ReferenceEquals(button, YouTubeModeButton) => WorkspaceTab.Publisher,
         _ => WorkspaceTab.Editor
     };
@@ -981,10 +984,12 @@ private void SetWorkspaceMode(WorkspaceTab tab)
 {
     var isEditor = tab == WorkspaceTab.Editor;
     var isThumbnail = tab == WorkspaceTab.Thumbnail;
+    var isAnimated = tab == WorkspaceTab.Animated;
     var isPublisher = tab == WorkspaceTab.Publisher;
 
     EditorModeButton.IsChecked = isEditor;
     ThumbnailModeButton.IsChecked = isThumbnail;
+    AnimatedModeButton.IsChecked = isAnimated;
     YouTubeModeButton.IsChecked = isPublisher;
 
     EditorSourcePanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
@@ -994,9 +999,11 @@ private void SetWorkspaceMode(WorkspaceTab tab)
     EditorStyleGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
 
     ThumbnailWorkspacePanel.Visibility = isThumbnail ? Visibility.Visible : Visibility.Collapsed;
+    AnimatedWorkspacePanel.Visibility = isAnimated ? Visibility.Visible : Visibility.Collapsed;
     YouTubeWorkspacePanel.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
 
-    EditorFooter.Visibility = isPublisher ? Visibility.Collapsed : Visibility.Visible;
+    EditorFooter.Visibility = isPublisher || isAnimated ? Visibility.Collapsed : Visibility.Visible;
+    AnimatedFooter.Visibility = isAnimated ? Visibility.Visible : Visibility.Collapsed;
     UploadFooter.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
 
     if (isThumbnail)
@@ -1818,7 +1825,7 @@ private async void UploadSelectedVideos_Click(object sender, RoutedEventArgs e)
                 _settings.LastUploadedPublishAt = item.PublishAt;
                 _settings.LastUploadedVideoId = uploaded.Id ?? string.Empty;
                 await LogScheduledClipAsync(item);
-                WriteLog($"Scheduled on YouTube: {item.FileName} ([https://youtu.be/](https://youtu.be/){uploaded.Id})");
+                WriteLog($"Scheduled on YouTube: {item.FileName} (https://youtu.be/{uploaded.Id})");
             }
             catch (OperationCanceledException) when (_youtubeCts.IsCancellationRequested)
             {
@@ -2433,8 +2440,8 @@ private static string MarketFromLanguage(string? language)
 private static string MarketFromChannelProfile(string? profile)
 {
     var value = (profile ?? string.Empty).ToLowerInvariant();
-    if (value.Contains("[youtube.com/](https://youtube.com/)@") && (value.Contains("-us") || value.Contains("usa"))) return "US";
-    if (value.Contains("[youtube.com/](https://youtube.com/)@") && (value.Contains("-id") || value.Contains("indo"))) return "ID";
+    if (value.Contains("youtube.com/@") && (value.Contains("-us") || value.Contains("usa"))) return "US";
+    if (value.Contains("youtube.com/@") && (value.Contains("-id") || value.Contains("indo"))) return "ID";
     return string.Empty;
 }
 
@@ -2626,7 +2633,7 @@ private async Task LoadYouTubeThumbnailAsync(string videoId)
     try
     {
         await Task.Delay(350, cts.Token);
-        var bytes = await PreviewHttpClient.GetByteArrayAsync($"[https://i.ytimg.com/vi/](https://i.ytimg.com/vi/){Uri.EscapeDataString(videoId)}/hqdefault.jpg", cts.Token);
+        var bytes = await PreviewHttpClient.GetByteArrayAsync($"https://i.ytimg.com/vi/{Uri.EscapeDataString(videoId)}/hqdefault.jpg", cts.Token);
         using var stream = new MemoryStream(bytes);
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
@@ -3276,7 +3283,7 @@ private static void SetCombo(System.Windows.Controls.ComboBox box, string value)
 private static bool IsYouTubeUrl(string value) =>
     Uri.TryCreate(value, UriKind.Absolute, out var uri)
     && uri.Scheme == Uri.UriSchemeHttps
-    && uri.Host.ToLowerInvariant() is "youtube.com" or "[www.youtube.com](https://www.youtube.com)" or "m.youtube.com" or "youtu.be" or "[www.youtube-nocookie.com](https://www.youtube-nocookie.com)";
+    && uri.Host.ToLowerInvariant() is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be" or "www.youtube-nocookie.com";
 
 private static string YouTubeVideoId(string value)
 {
@@ -3332,6 +3339,7 @@ private void ToggleBusy(bool busy)
     ClearOutputFolderButton.IsEnabled = !busy;
     SetupButton.IsEnabled = !busy;
     EditorModeButton.IsEnabled = !busy;
+    AnimatedModeButton.IsEnabled = !busy;
     YouTubeModeButton.IsEnabled = !busy;
     UpdateModeDependentControls();
     Cursor = busy ? System.Windows.Input.Cursors.Wait : System.Windows.Input.Cursors.Arrow;

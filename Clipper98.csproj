@@ -23,6 +23,9 @@
     <Content Include=".gemini\skills\clipper\SKILL.md" Link=".gemini\skills\clipper\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper\SKILL.md')" />
     <Content Include=".gemini\skills\clipper-ringkas\SKILL.md" Link=".gemini\skills\clipper-ringkas\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper-ringkas\SKILL.md')" />
     <Content Include="README.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="animated\animated_engine.py" Link="animated\animated_engine.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="animated\job_animated_example.py" Link="animated\job_animated_example.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="animated\README.md" Link="animated\README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="HOW-TO-USE.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="tools\fonts\**\*" Link="tools\fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="models\LICENSE-OpenCV.txt" Link="tools\models\LICENSE-OpenCV.txt" CopyToOutputDirectory="PreserveNewest" />

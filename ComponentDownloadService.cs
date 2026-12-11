@@ -97,6 +97,16 @@ public sealed class ComponentDownloadService
             await using var input = entry.Open();
             await using var output = new FileStream(Path.Combine(ToolsDirectory, "ffmpeg.exe"), FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
             await input.CopyToAsync(output, cancellationToken);
+            output.Close();
+            // ffprobe dipakai tab Animated untuk mengukur durasi tiap kalimat.
+            var probe = zip.Entries.FirstOrDefault(item =>
+                item.FullName.Replace('\\', '/').EndsWith("/bin/ffprobe.exe", StringComparison.OrdinalIgnoreCase));
+            if (probe is not null)
+            {
+                await using var probeInput = probe.Open();
+                await using var probeOutput = new FileStream(Path.Combine(ToolsDirectory, "ffprobe.exe"), FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                await probeInput.CopyToAsync(probeOutput, cancellationToken);
+            }
         }
         finally { TryDelete(archive); }
     }
