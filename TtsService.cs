@@ -65,26 +65,46 @@ public sealed class TtsService
         }
         finally { TryDeleteDirectory(temporaryDir); }
     }
+    public const string AnimatedComponentName = "Animated Studio (Python, numpy, Playwright)";
 
-    /// <summary>Menyiapkan venv terpisah untuk tab Animated (edge-tts + Playwright + Chromium) dan mengembalikan python.exe-nya.</summary>
-    public async Task<string> EnsureAnimatedPythonAsync(IProgress<JobProgress> progress, CancellationToken ct)
+    public static bool IsAnimatedEnvironmentReady()
     {
-        var basePython = await EnsurePythonAsync(progress, ct);
         var env = Path.Combine(Root, "env-animated");
         var envPython = Path.Combine(env, "Scripts", "python.exe");
-        var marker = Path.Combine(env, ".clipper-ready-animated-v1");
+        var sitePackages = Path.Combine(env, "Lib", "site-packages");
+        var playwrightCache = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ms-playwright");
+        var hasChromium = Directory.Exists(playwrightCache)
+            && Directory.EnumerateDirectories(playwrightCache, "chromium*").Any();
+        return File.Exists(envPython)
+            && File.Exists(Path.Combine(env, ".clipper-ready-animated-v2"))
+            && Directory.Exists(Path.Combine(sitePackages, "edge_tts"))
+            && Directory.Exists(Path.Combine(sitePackages, "playwright"))
+            && Directory.Exists(Path.Combine(sitePackages, "numpy"))
+            && hasChromium;
+    }
+
+    /// <summary>Menyiapkan venv terpisah untuk tab Animated (edge-tts + Playwright + numpy + Chromium) dan mengembalikan python.exe-nya.</summary>
+    public async Task<string> EnsureAnimatedPythonAsync(IProgress<JobProgress> progress, CancellationToken ct)
+    {
+        var env = Path.Combine(Root, "env-animated");
+        var envPython = Path.Combine(env, "Scripts", "python.exe");
+        if (IsAnimatedEnvironmentReady()) return envPython;
+
+        var basePython = await EnsurePythonAsync(progress, ct);
+        var marker = Path.Combine(env, ".clipper-ready-animated-v2");
         await SetupLock.WaitAsync(ct);
         try
         {
-            if (File.Exists(envPython) && File.Exists(marker)) return envPython;
+            if (IsAnimatedEnvironmentReady()) return envPython;
             Directory.CreateDirectory(Path.GetDirectoryName(env)!);
             if (!File.Exists(envPython))
             {
                 progress.Report(JobProgress.Stage("Preparing the isolated Python environment for the Animated tab..."));
                 await RunAsync(UvPath, ["venv", "--python", basePython, env], Root, ct);
             }
-            progress.Report(JobProgress.Stage("Installing edge-tts and playwright..."));
-            await RunAsync(UvPath, ["pip", "install", "--python", envPython, "--index-url", "https://pypi.org/simple", "edge-tts", "playwright"], Root, ct);
+            progress.Report(JobProgress.Stage("Installing edge-tts, playwright, and numpy..."));
+            await RunAsync(UvPath, ["pip", "install", "--python", envPython, "--index-url", "https://pypi.org/simple", "edge-tts", "playwright", "numpy"], Root, ct);
             progress.Report(JobProgress.Stage("Installing Chromium for Playwright (one-time download, about 150 MB)..."));
             await RunAsync(envPython, ["-m", "playwright", "install", "chromium"], Root, ct);
             File.WriteAllText(marker, "ok");

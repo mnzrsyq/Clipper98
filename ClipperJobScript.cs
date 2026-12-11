@@ -450,9 +450,15 @@ public static class ClipperJobScript
         for (var i = 0; i < source.Length;)
         {
             var ch = source[i];
+            if ((ch is 'r' or 'R') && i + 1 < source.Length && source[i + 1] is '\'' or '"' && (i == 0 || !char.IsLetterOrDigit(source[i - 1]) && source[i - 1] != '_'))
+            {
+                i++;
+                AppendPythonString(source, ref i, result, raw: true);
+                continue;
+            }
             if (ch is '\'' or '"')
             {
-                AppendPythonString(source, ref i, result);
+                AppendPythonString(source, ref i, result, raw: false);
                 continue;
             }
 
@@ -630,7 +636,7 @@ public static class ClipperJobScript
         return items;
     }
 
-    private static void AppendPythonString(string source, ref int index, System.Text.StringBuilder result)
+    private static void AppendPythonString(string source, ref int index, System.Text.StringBuilder result, bool raw = false)
     {
         var delimiter = source[index++];
         var tripleQuoted = index + 1 < source.Length && source[index] == delimiter && source[index + 1] == delimiter;
@@ -650,9 +656,9 @@ public static class ClipperJobScript
                 }
             }
 
-            if (ch == '\\')
-            {
+            if (ch == '\\') {
                 if (index >= source.Length) throw new JsonException("A string ends with an incomplete escape.");
+                if (raw) { result.Append("\\\\"); if (source[index] == delimiter) { result.Append(delimiter == '"' ? "\\\"" : "'"); index++; } continue; }
                 var escaped = source[index++];
                 if (escaped is '\r' or '\n')
                 {

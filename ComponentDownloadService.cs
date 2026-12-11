@@ -64,6 +64,14 @@ public sealed class ComponentDownloadService
                         "https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_frontalface_default.xml",
                         Path.Combine(ModelsDirectory, FaceModelName), component, progress, cancellationToken);
                     break;
+                case TtsService.AnimatedComponentName:
+                    await new TtsService().EnsureAnimatedPythonAsync(
+                        new Progress<JobProgress>(p => progress.Report(new ComponentDownloadProgress(
+                            p.Message.Length > 0 ? p.Message : component,
+                            (long)(p.Percent ?? 0),
+                            p.Percent is not null ? 100 : null))),
+                        cancellationToken);
+                    break;
                 default:
                     throw new InvalidOperationException($"Unknown component: {component}");
             }
@@ -78,6 +86,7 @@ public sealed class ComponentDownloadService
         "whisper-cli.exe" => ProcessRunner.FindTool("whisper-cli") is null,
         "Whisper Large-v3-Turbo" => !File.Exists(Path.Combine(ModelsDirectory, ModelName)),
         "Face detection model" => !File.Exists(Path.Combine(ModelsDirectory, FaceModelName)),
+        TtsService.AnimatedComponentName => !TtsService.IsAnimatedEnvironmentReady(),
         _ => true
     };
 

@@ -169,7 +169,8 @@ public partial class SetupWindow : Window
             ["ffmpeg.exe"] = ProcessRunner.FindTool("ffmpeg") is not null,
             ["whisper-cli.exe"] = ProcessRunner.FindTool("whisper-cli") is not null,
             ["Whisper Large-v3-Turbo"] = File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "ggml-large-v3-turbo.bin")),
-            ["Face detection model"] = File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml"))
+            ["Face detection model"] = File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml")),
+            [TtsService.AnimatedComponentName] = TtsService.IsAnimatedEnvironmentReady()
         };
         ChecksBox.Text = string.Join(Environment.NewLine, ChecksBox.Text.Split(Environment.NewLine)
             .Select(line =>
@@ -191,6 +192,7 @@ public partial class SetupWindow : Window
         "whisper-cli.exe" => ProcessRunner.FindTool("whisper-cli") is null,
         "Whisper Large-v3-Turbo" => !File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "ggml-large-v3-turbo.bin")),
         "Face detection model" => !File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml")),
+        TtsService.AnimatedComponentName => !TtsService.IsAnimatedEnvironmentReady(),
         _ => false
     };
 

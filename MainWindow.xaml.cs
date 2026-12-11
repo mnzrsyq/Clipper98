@@ -2593,13 +2593,14 @@ private void SetupButton_Click(object sender, RoutedEventArgs e)
         ("whisper-cli.exe", ProcessRunner.FindTool("whisper-cli") is not null),
         ("Whisper Large-v3-Turbo", File.Exists(Path.Combine(models, "ggml-large-v3-turbo.bin"))),
         ("Face detection model", File.Exists(Path.Combine(models, "haarcascade_frontalface_default.xml"))),
+        (TtsService.AnimatedComponentName, TtsService.IsAnimatedEnvironmentReady()),
         ("OpenCV native runtime", File.Exists(Path.Combine(AppContext.BaseDirectory, "OpenCvSharpExtern.dll")) || File.Exists(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "OpenCvSharpExtern.dll"))),
         ("PNG frame", string.IsNullOrWhiteSpace(_settings.FramePngPath) || File.Exists(_settings.FramePngPath))
     };
     var report = string.Join(Environment.NewLine, checks.Select(item => $"{item.Item1}: {(item.Item2 ? "OK" : "Missing")}"));
     var downloadable = new HashSet<string>(StringComparer.Ordinal)
     {
-        "yt-dlp.exe", "Node.js for YouTube", "ffmpeg.exe", "whisper-cli.exe", "Whisper Large-v3-Turbo", "Face detection model"
+        "yt-dlp.exe", "Node.js for YouTube", "ffmpeg.exe", "whisper-cli.exe", "Whisper Large-v3-Turbo", "Face detection model", TtsService.AnimatedComponentName
     };
     var missing = checks.Where(item => !item.Item2 && downloadable.Contains(item.Item1)).Select(item => item.Item1).ToList();
     new SetupWindow(report, missing, _settings) { Owner = this }.ShowDialog();
