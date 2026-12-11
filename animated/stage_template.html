@@ -6,6 +6,7 @@
   html, body { margin: 0; padding: 0; width: __W__px; height: __H__px; overflow: hidden; background: #0F172A; }
   canvas { position: absolute; left: 0; top: 0; width: __W__px; height: __H__px; }
 </style>
+<script src="kit_studio_v3.js"></script>
 </head>
 <body>
 <canvas id="gl" width="__W__" height="__H__"></canvas>
@@ -33,6 +34,7 @@ __KIT_V2__
   window.__ready = false;
 
   var renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  window.__CLIPPER_RENDERER__ = renderer;
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   renderer.outputEncoding = THREE.sRGBEncoding;
@@ -94,6 +96,12 @@ __KIT_V2__
 
   var ASSETS = {};
   var KIT = buildKIT(THREE, scene, root, camera);
+  window.scene = scene;
+  window.root = root;
+  window.camera = camera;
+  if (window.KIT) Object.keys(window.KIT).forEach(function (key) {
+    if (KIT[key] === undefined) KIT[key] = window.KIT[key];
+  });
   KIT.light = {
     hemi: hemi, sun: sun, dir: sunDir,
     set: function (o) {
@@ -211,6 +219,7 @@ __KIT_V2__
     var beatT = Math.max(0, t - bObj.start);
     var isLast = (beatIdx === beats.length - 1);
     var isSpeaking = (t >= bObj.start && t <= bObj.speak_end);
+    if (window.KIT && typeof window.KIT._beginFrame === "function") window.KIT._beginFrame();
     if (typeof updateScene === "function") updateScene(t, beatIdx, beatT, isLast, isSpeaking);
     KIT.v2.postFrame(t);
     composer.render();

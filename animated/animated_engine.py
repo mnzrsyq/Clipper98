@@ -110,6 +110,7 @@ THREE_CDN_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.
 LIB_DIR = ENGINE_DIR / "lib"
 ASSETS_DIR = ENGINE_DIR / "assets"
 KIT_V2_PATH = ENGINE_DIR / "kit_v2.js"
+KIT_STUDIO_V3_PATH = ENGINE_DIR / "kit_studio_v3.js"
 STAGE_TEMPLATE_PATH = ENGINE_DIR / "stage_template.html"
 # addon three.js r128 (non-module) -> path di paket npm three@0.128.0/examples/js/
 LIB_FILES = [
@@ -1354,8 +1355,18 @@ def parse_only(spec: str, count: int) -> list[int]:
     return sorted(i for i in picked if 1 <= i <= count)
 
 
-def _open_stage(p, video_spec, timeline, three_js_code, work_dir, width, height, watermark=""):
+def _open_stage(p, video_spec, timeline, three_js_code, work_dir, width, height, watermark="", progress=None):
     """Tulis stage.html, nyalakan server lokal (stage + assets), buka di Chromium, tunggu aset termuat."""
+    def stage(message):
+        print(f"  -> {message}", flush=True)
+        if progress:
+            progress(message)
+
+    stage("Menyiapkan scene 3D dan memeriksa aset...")
+    if KIT_STUDIO_V3_PATH.exists():
+        shutil.copy2(KIT_STUDIO_V3_PATH, work_dir / KIT_STUDIO_V3_PATH.name)
+    else:
+        raise FileNotFoundError(f"Library KIT Studio V3 tidak ditemukan: {KIT_STUDIO_V3_PATH}")
     srv, base = start_stage_server(work_dir)
     names = collect_asset_names(video_spec)
     assets = resolve_assets(names, base) if names else []
@@ -1365,13 +1376,21 @@ def _open_stage(p, video_spec, timeline, three_js_code, work_dir, width, height,
         build_stage_html(video_spec, timeline, three_js_code, width, height, assets, watermark=watermark),
         encoding="utf-8",
     )
+    stage("Membuka Chromium headless untuk memuat scene...")
     browser = p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
     page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
     logs = []
     page.on("console", lambda m: logs.append(m.text) if m.type in ("error", "warning") else None)
     page.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e)))
+    stage("Memuat stage dan aset 3D di Chromium...")
     page.goto(base + "/work/stage.html", wait_until="load")
-    page.wait_for_function("window.__ready === true", timeout=180_000)
+    try:
+        page.wait_for_function("window.__ready === true", timeout=60_000)
+    except Exception as exc:
+        details = page.evaluate("({ready: window.__ready, error: window.__error || null, scripts: Array.from(document.scripts).map(s => ({src: s.src, loaded: !!s.textContent}))})")
+        for line in logs[:12]:
+            print(f"  [browser] {line}", flush=True)
+        raise RuntimeError(f"Scene tidak siap dalam 60 detik. Status browser: {json.dumps(details, ensure_ascii=False)}. {exc}") from exc
     err = page.evaluate("window.__error || null")
     if err:
         raise RuntimeError("scene_js gagal: " + err)
@@ -1439,6 +1458,7 @@ def render_single_video(
         work_dir = Path(tmp)
 
         print("  -> Sintesis suara edge-tts & mengukur timeline...", flush=True)
+        report_prog(0.04, "Menyintesis narasi dengan Edge-TTS dan mengukur durasi...")
         timeline = generate_voiceover_timeline(video_spec, work_dir, ffmpeg_bin, ffprobe_bin)
         total_dur = timeline["total_duration"]
         if max_seconds and max_seconds > 0:
@@ -1459,8 +1479,15 @@ def render_single_video(
 
         _, sync_playwright = _require_render_deps()
         with sync_playwright() as p:
-            srv, browser, page = _open_stage(p, video_spec, timeline, three_js_code, work_dir, width, height, watermark=watermark)
+            def stage_progress(message):
+                report_prog(0.15, message)
+
+            srv, browser, page = _open_stage(p, video_spec, timeline, three_js_code, work_dir, width, height,
+                                             watermark=watermark, progress=stage_progress)
+            report_prog(0.15, "Memulai FFmpeg untuk encoding video...")
+            print("  -> Memulai encoding video H.264...", flush=True)
             ff_proc = subprocess.Popen(ff_vid_cmd, stdin=subprocess.PIPE)
+            last_logged_pct = -1
             try:
                 for f in range(total_frames):
                     t_sec = f / float(fps)
@@ -1470,8 +1497,9 @@ def render_single_video(
                         frac = (f + 1) / max(1, total_frames)
                         pct = int(frac * 100)
                         report_prog(0.15 + 0.72 * frac, f"Render frame {f + 1}/{total_frames} ({pct}%)")
-                        if f % (fps * 5) == 0 or f == total_frames - 1:
+                        if pct != last_logged_pct:
                             print(f"  -> Render visual: {pct}% ({f + 1}/{total_frames})", flush=True)
+                            last_logged_pct = pct
             finally:
                 if ff_proc.stdin:
                     ff_proc.stdin.close()
@@ -1487,6 +1515,7 @@ def render_single_video(
         report_prog(0.90, "Mixing audio Edge-TTS + SFX + loudnorm...")
         print("  -> Mixing audio edge-tts + SFX + loudnorm...", flush=True)
         all_sfx = timeline["preset_sfx"] + (runtime_sfx or [])
+        print(f"  -> Menyiapkan {len(timeline['beats'])} narasi, {len(all_sfx)} efek suara, dan musik latar...", flush=True)
         final_wav = build_mixed_audio(
             timeline=timeline,
             sfx_events=all_sfx,
@@ -1496,6 +1525,7 @@ def render_single_video(
         )
 
         report_prog(0.96, "Menggabungkan video & audio final...")
+        print("  -> Menggabungkan video dan audio, lalu menulis MP4 final...", flush=True)
         subprocess.run(
             [
                 ffmpeg_bin, "-y", "-v", "error",

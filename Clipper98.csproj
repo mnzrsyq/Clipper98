@@ -24,6 +24,7 @@
     <Content Include=".gemini\skills\clipper-ringkas\SKILL.md" Link=".gemini\skills\clipper-ringkas\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper-ringkas\SKILL.md')" />
     <Content Include="README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="animated\animated_engine.py" Link="animated\animated_engine.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="animated\kit_studio_v3.js" Link="animated\kit_studio_v3.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="animated\kit_v2.js" Link="animated\kit_v2.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="animated\stage_template.html" Link="animated\stage_template.html" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="animated\fetch_assets.py" Link="animated\fetch_assets.py" CopyToOutputDirectory="PreserveNewest" />

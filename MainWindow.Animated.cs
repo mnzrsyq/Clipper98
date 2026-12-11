@@ -203,7 +203,12 @@ public partial class MainWindow
         try
         {
             SetStatus("STATUS: Preparing Python, Edge-TTS and Playwright (the first run downloads components)...");
-            var prepare = new Progress<JobProgress>(p => { if (!string.IsNullOrWhiteSpace(p.Message)) WriteLog(p.Message); });
+            var prepare = new Progress<JobProgress>(p =>
+            {
+                if (string.IsNullOrWhiteSpace(p.Message)) return;
+                WriteLog(p.Message);
+                SetStatus("STATUS: " + p.Message);
+            });
             var python = await new TtsService().EnsureAnimatedPythonAsync(prepare, ct);
 
             var args = new List<string>
