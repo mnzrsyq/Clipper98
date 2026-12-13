@@ -19,6 +19,7 @@
     <Resource Include="assets\clipper98.ico" />
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20261107" ExcludeAssets="analyzers" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20261107" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.22.0" />
     <Content Include="SKILL.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include=".gemini\skills\clipper\SKILL.md" Link=".gemini\skills\clipper\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper\SKILL.md')" />
     <Content Include=".gemini\skills\clipper-ringkas\SKILL.md" Link=".gemini\skills\clipper-ringkas\SKILL.md" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(MSBuildProjectDirectory)\.gemini\skills\clipper-ringkas\SKILL.md')" />

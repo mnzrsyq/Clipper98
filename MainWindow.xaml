@@ -86,11 +86,6 @@
                 <ComboBoxItem Content="About 5 minutes" Tag="300" />
                 <ComboBoxItem Content="About 10 minutes" Tag="600" />
               </ComboBox>
-              <TextBlock Text="VIDEO ASPECT RATIO" FontWeight="Bold" Margin="0,8,0,4" />
-              <ComboBox x:Name="CondensedAspectBox" SelectedIndex="0" SelectionChanged="CondensedAspect_Changed">
-                <ComboBoxItem Content="Match source" Tag="source" />
-                <ComboBoxItem Content="Vertical 9:16 · 4:5 content" Tag="portrait" />
-              </ComboBox>
               <CheckBox x:Name="CondensedNarrationCheckBox" Content="Add voice-over narration (configure in Thumbnail tab)" IsChecked="False" Margin="0,5,0,0" Checked="NarrationEnabled_Changed" Unchecked="NarrationEnabled_Changed" />
             </StackPanel>
           </StackPanel>
@@ -252,19 +247,26 @@
 
             <Separator Margin="0,11,0,8" />
             <TextBlock x:Name="FramingHeaderText" Text="SELECTED CLIP FRAMING" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBlock Text="SEQUENCE RATIO" FontWeight="Bold" Margin="0,2,0,3" />
+            <TextBlock Text="CANVAS" FontWeight="Bold" Margin="0,2,0,3" />
             <ComboBox x:Name="SequenceRatioBox" SelectedIndex="0" SelectionChanged="FramingRatio_Changed">
               <ComboBoxItem Content="9:16 (Vertical)" Tag="9:16" />
               <ComboBoxItem Content="16:9 (Landscape)" Tag="16:9" />
+              <ComboBoxItem x:Name="SequenceSourceItem" Content="Match source (no framing)" Tag="source" />
             </ComboBox>
-            <TextBlock Text="CONTENT AREA" FontWeight="Bold" Margin="0,7,0,3" />
+            <TextBlock Text="MAX CROP (TIGHTEST ALLOWED)" FontWeight="Bold" Margin="0,7,0,3" />
             <ComboBox x:Name="ContentAreaRatioBox" SelectedIndex="0" SelectionChanged="FramingRatio_Changed">
-              <ComboBoxItem Content="9:16 (Full Vertical)" Tag="9:16" />
-              <ComboBoxItem Content="4:5 (Centered)" Tag="4:5" />
-              <ComboBoxItem Content="16:9 (Landscape)" Tag="16:9" />
+              <ComboBoxItem Content="9:16 (9:16, 4:5 or full frame)" Tag="9:16" />
+              <ComboBoxItem Content="4:5 (4:5 or full frame)" Tag="4:5" />
+              <ComboBoxItem Content="16:9 (full frame only)" Tag="16:9" />
             </ComboBox>
-            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" IsChecked="True" Margin="0,8,0,0" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: dynamically crops to face or falls back to full frame. Off: static framing using the selected Sequence and Content Area." />
-            <TextBlock x:Name="SmartCropHelpText" Text="If Smart Crop cannot detect a face for at least two seconds, the preview temporarily shows the full video over a blurred background." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" />
+            <TextBlock Text="SMART CROP SENSITIVITY" FontWeight="Bold" Margin="0,7,0,3" />
+            <ComboBox x:Name="SmartCropSensitivityBox" SelectedIndex="1" SelectionChanged="FramingRatio_Changed">
+              <ComboBoxItem Content="Strict (objects first)" Tag="strict" />
+              <ComboBoxItem Content="Balanced" Tag="balanced" />
+              <ComboBoxItem Content="Aggressive (crops more)" Tag="aggressive" />
+            </ComboBox>
+            <CheckBox x:Name="SmartCropBox" Content="Smart Crop" IsChecked="True" Margin="0,8,0,0" Checked="SmartCrop_Changed" Unchecked="SmartCrop_Changed" ToolTip="On: switches between 9:16, 4:5 and full frame, never tighter than Max crop. Off: the whole frame is kept over a blurred background." />
+            <TextBlock x:Name="SmartCropHelpText" Text="Smart Crop never crops tighter than Max crop. When faces are small or spread out, or a vehicle fills the frame, the whole video is shown over a blurred background." Foreground="{DynamicResource MutedTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0" />
             <DockPanel Margin="0,9,0,0">
               <TextBlock Text="PNG FRAME" FontWeight="Bold" VerticalAlignment="Center" />
               <Button x:Name="FrameUploadButton" Content="BROWSE" Padding="7,2" Click="FrameUploadButton_Click" />

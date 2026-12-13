@@ -47,39 +47,40 @@ public sealed class ClipRenderCache
 
     public string GetStagedSecondaryFramePath(string url, string clipId, double start, double end) =>
         Path.Combine(GetClipStagingFolder(url, clipId, start, end), "secondary_frame.jpg");
-    public string GetFramingPath(string videoPath, int cropHeight)
+    public string GetFramingPath(string videoPath, string variant)
     {
         var info = new FileInfo(videoPath);
         var material = string.Join('|', CacheVersion, Path.GetFullPath(videoPath), info.Length,
-            info.LastWriteTimeUtc.Ticks, cropHeight);
+            info.LastWriteTimeUtc.Ticks, variant);
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
         return Path.Combine(_root, "framing", key + ".json");
     }
 
-    public bool TryGetFraming(string path, out SmartCropAnalysis analysis)
+    public bool TryGetFraming(string path, out FramingScan scan)
     {
-        analysis = new SmartCropAnalysis(false, false, null, []);
+        scan = FramingScan.Unavailable();
         try
         {
             if (!File.Exists(path)) return false;
-            analysis = JsonSerializer.Deserialize<SmartCropAnalysis>(File.ReadAllText(path), JsonOptions)
-                ?? new SmartCropAnalysis(false, false, null, []);
+            var loaded = JsonSerializer.Deserialize<FramingScan>(File.ReadAllText(path), JsonOptions);
+            if (loaded is null || !loaded.IsAvailable) return false;
+            scan = loaded;
             return true;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            analysis = new SmartCropAnalysis(false, false, null, []);
+            scan = FramingScan.Unavailable();
             return false;
         }
     }
 
-    public void StoreFraming(string path, SmartCropAnalysis analysis)
+    public void StoreFraming(string path, FramingScan scan)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(analysis));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(scan));
             File.Move(temporary, path, overwrite: true);
         }
         finally { TryDelete(temporary); }

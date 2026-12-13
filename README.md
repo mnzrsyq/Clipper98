@@ -69,8 +69,9 @@ Bangun satu video ringkas dari segmen-segmen yang dipertahankan. Clipper98 menja
 - Atur bahasa transkripsi ke Indonesian, English, atau Automatic. Transkripsi yang dibuat aplikasi menggunakan Whisper lokal jika subtitle dinyalakan.
 - Sesuaikan font, gaya, ukuran, kapitalisasi, warna, highlight kata, outline/glow, jumlah baris, jarak, dan posisi.
 - Simpan serta gunakan kembali preset caption.
-- Buat output vertikal 9:16, pertahankan rasio sumber, atau gunakan konten 4:5 di dalam kanvas vertikal.
-- **Smart Crop** mengikuti wajah yang terdeteksi. Jika wajah tidak terdeteksi, preview/render memakai tampilan penuh dengan latar blur.
+- **Canvas** menentukan output vertikal 9:16, horizontal 16:9, atau (khusus Ringkas Video) mengikuti rasio sumber.
+- **Max crop** adalah batas crop paling ketat yang boleh dipakai Smart Crop: 9:16 (boleh 9:16, 4:5, atau full frame), 4:5 (4:5 atau full frame), atau 16:9 (selalu full frame).
+- **Smart Crop** berpindah otomatis antara 9:16, 4:5, dan full frame berdasarkan wajah, orang, dan kendaraan yang terdeteksi. Wajah kecil, wajah yang terpisah jauh, atau kendaraan besar di frame membuat video tampil penuh dengan latar blur. Sensitivitasnya bisa diatur (Strict, Balanced, Aggressive). Pengaturan Canvas dan Max crop disimpan terpisah untuk Klip Pendek dan Ringkas Video.
 - Tambahkan frame PNG transparan jika channel memakai overlay sendiri.
 
 ### Thumbnail, intro, dan narasi
@@ -102,7 +103,8 @@ Installer tidak menyertakan tool media atau model besar. Clipper98 mengunduh kom
 | **FFmpeg** | Pemotongan, konversi, komposisi, audio, subtitle, dan penulisan metadata MP4. |
 | **Whisper CLI + Large-v3-Turbo** | Transkripsi lokal ketika dibutuhkan. Model sekitar 1,5 GiB. |
 | **Node.js** | Ketergantungan untuk alur YouTube tertentu. |
-| **Model deteksi wajah** | Analisis framing Smart Crop. |
+| **Model deteksi wajah (Haar + YuNet)** | Analisis framing Smart Crop. YuNet sangat kecil. |
+| **Model deteksi objek (RF-DETR Large)** | Mendeteksi orang dan kendaraan untuk Smart Crop. Model ONNX sekitar 0,5 GiB (Apache 2.0), diunduh dari Setup dan tidak ikut installer. Berjalan di GPU lewat DirectML; tanpa GPU atau tanpa model, Smart Crop memakai wajah saja dengan aturan lebih hati-hati. |
 
 Koneksi internet diperlukan untuk mengunduh komponen dan mengambil video sumber. Model Whisper hanya diunduh jika belum tersedia dan memang diperlukan.
 

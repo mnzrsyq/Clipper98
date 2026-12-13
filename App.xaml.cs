@@ -75,7 +75,6 @@ public partial class App : System.Windows.Application
                 request.FramePngPath,
                 request.UseSubtitles,
                 request.PreserveSourceAspectRatio,
-                request.UseFourByFiveContentFrame,
                 request.UseNarration,
                 request.TtsOptions,
                 progress,
@@ -88,7 +87,8 @@ public partial class App : System.Windows.Application
                 request.Day,
                 request.Slot,
                 string.IsNullOrWhiteSpace(request.TargetMarket) ? request.Clip.TargetMarket : request.TargetMarket,
-                request.Language);
+                request.Language,
+                request.SmartCropSensitivity);
             progress.Report(JobProgress.Stage("OUTPUT:" + output));
             return 0;
         }

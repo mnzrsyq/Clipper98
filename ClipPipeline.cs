@@ -16,12 +16,12 @@ public sealed class ClipPipeline
     public async Task<string> RenderAsync(
         string url, ScanResult scan, ClipCandidate clip, CaptionStyle style, ThumbnailHookStyle thumbnailStyle,
         string outputFolder, string language, string subtitleSource, string framePngPath,
-        bool useSubtitles, bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
+        bool useSubtitles, bool preserveSourceAspectRatio,
         bool useNarration, TtsOptions ttsOptions, IProgress<JobProgress> progress, CancellationToken ct,
         RenderPerformanceOptions? performance = null,
         string sequenceRatio = "9:16", string contentAreaRatio = "9:16",
         string metadataTitle = "", string metadataDescription = "", string metadataDay = "", int metadataSlot = 0,
-        string metadataMarket = "", string metadataLanguage = "")
+        string metadataMarket = "", string metadataLanguage = "", string smartCropSensitivity = "balanced")
     {
         var perf = performance ?? new RenderPerformanceOptions();
         ProcessRunner.DefaultPriority = perf.ResolveProcessPriority();
@@ -170,50 +170,25 @@ public sealed class ClipPipeline
             CaptionWriter.WriteAss(assFile, cues, style);
         }
 
-        string? cropExpression = null;
-        IReadOnlyList<SmartCropSegment> fullFrameSegments = [];
-        if (useFourByFiveContentFrame && !clip.PreserveFullFrame)
-        {
-            progress.Report(JobProgress.Stage("Analyzing faces for the main 4:5 crop..."));
-            var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1350);
-            cropExpression = analysis.CropExpression;
-            fullFrameSegments = analysis.FullFrameSegments;
-            progress.Report(JobProgress.Stage(!analysis.IsAvailable
-                ? "Face analysis is unavailable. The 4:5 area will use a centered crop."
-                : !analysis.HasDetectedFace
-                    ? "No face was detected. The full image will appear in the 4:5 area over a blurred background."
-                    : "The main face is tracked in the 4:5 crop area."));
-        }
-        else if (!preserveSourceAspectRatio && !useFourByFiveContentFrame && !clip.PreserveFullFrame)
-        {
-            progress.Report(JobProgress.Stage("Analyzing faces for Smart Crop..."));
-            var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1920);
-            cropExpression = analysis.CropExpression;
-            fullFrameSegments = analysis.FullFrameSegments;
-            var fallbackSummary = fullFrameSegments.Count == 0
-                ? string.Empty
-                : $" {fullFrameSegments.Count} segments without a detected face will show the full video over a blurred background.";
-            progress.Report(JobProgress.Stage(!analysis.IsAvailable
-                ? "Face analysis is unavailable. Using a centered crop as a fallback."
-                : !analysis.HasDetectedFace
-                    ? "No face was detected. The full clip will appear over a blurred background."
-                    : $"The main face is tracked. Smart Crop is active.{fallbackSummary}"));
-        }
+        var framing = await BuildFramingPlanAsync(
+            source, job, clip, preserveSourceAspectRatio, contentAreaRatio, smartCropSensitivity, progress, ct);
 
         progress.Report(JobProgress.Stage(preserveSourceAspectRatio
             ? "Preserving the source aspect ratio..."
-            : "Rendering 9:16 video..."));
+            : string.Equals(sequenceRatio, "16:9", StringComparison.OrdinalIgnoreCase)
+                ? "Rendering 16:9 video..."
+                : "Rendering 9:16 video..."));
 
         try
         {
-            await _renderer.RenderAsync(source, assFile, output, job, cropExpression, clip.PreserveFullFrame,
-                fullFrameSegments, framePngPath, style.FontFilePath, preserveSourceAspectRatio,
-                useFourByFiveContentFrame, narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
+            await _renderer.RenderAsync(source, assFile, output, job, framing,
+                framePngPath, style.FontFilePath, preserveSourceAspectRatio,
+                narrationTracks, ttsOptions, ct, progress: progress, performance: perf,
                 metadataTitle: metadataTitle, metadataDescription: metadataDescription,
                 metadataDay: metadataDay, metadataSlot: metadataSlot,
                 metadataMarket: metadataMarket, metadataLanguage: metadataLanguage,
                 metadataSourceUrl: url, metadataSourceTitle: scan.Title, metadataSourceRanges: UsedMomentsLog.RangesOf(clip),
-                sequenceRatio: sequenceRatio, contentAreaRatio: contentAreaRatio);
+                sequenceRatio: sequenceRatio);
         }
         catch
         {
@@ -228,7 +203,7 @@ public sealed class ClipPipeline
 
     public async Task<byte[]> RenderThumbnailPreviewAsync(
         string url, ClipCandidate clip, string hookText, ThumbnailHookStyle thumbnailStyle,
-        bool preserveSourceAspectRatio, bool useFourByFiveContentFrame,
+        bool preserveSourceAspectRatio, string contentAreaRatio, string smartCropSensitivity,
         IProgress<JobProgress> progress, CancellationToken ct)
     {
         var job = Path.Combine(_workRoot, "thumbnail-preview-" + Guid.NewGuid().ToString("N"));
@@ -267,24 +242,15 @@ public sealed class ClipPipeline
                 }
             }
 
-            string? cropExpression = null;
-            if (useFourByFiveContentFrame && !clip.PreserveFullFrame)
-            {
-                var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1350);
-                cropExpression = analysis.CropExpression;
-            }
-            else if (!preserveSourceAspectRatio && !useFourByFiveContentFrame && !clip.PreserveFullFrame)
-            {
-                var analysis = await AnalyzeFramingCachedAsync(source, job, ct, cropHeight: 1920);
-                cropExpression = analysis.CropExpression;
-            }
+            var framing = await BuildFramingPlanAsync(
+                source, job, clip, preserveSourceAspectRatio, contentAreaRatio, smartCropSensitivity, progress, ct);
 
             var heroSeconds = clip.HeroFrameSeconds ?? clip.Start;
             var relativeHero = ThumbnailComposer.CalculateRelativeHeroTime(clip, heroSeconds);
             var previewPath = Path.Combine(job, "thumbnail-preview.jpg");
             await ThumbnailComposer.GenerateStaticThumbnailAsync(
-                source, relativeHero, hookText, previewPath, job, cropExpression,
-                clip.PreserveFullFrame, thumbnailStyle, ct);
+                source, relativeHero, hookText, previewPath, job, framing.CropExpression,
+                false, thumbnailStyle, ct, framing.FullFrameSegmentsForThumbnail());
             return await File.ReadAllBytesAsync(previewPath, ct);
         }
         finally
@@ -360,15 +326,44 @@ public sealed class ClipPipeline
         }
     }
 
-    private async Task<SmartCropAnalysis> AnalyzeFramingCachedAsync(
-        string source, string job, CancellationToken ct, int cropHeight)
+    private async Task<FramingPlan> BuildFramingPlanAsync(
+        string source, string job, ClipCandidate clip, bool preserveSourceAspectRatio,
+        string contentAreaRatio, string smartCropSensitivity, IProgress<JobProgress> progress, CancellationToken ct)
     {
-        var cachePath = _cache.GetFramingPath(source, cropHeight);
+        if (preserveSourceAspectRatio) return FramingPlan.AlwaysFull("Source aspect ratio is kept.");
+        if (clip.PreserveFullFrame)
+        {
+            progress.Report(JobProgress.Stage("Smart Crop is off for this clip: the whole frame is kept."));
+            return FramingPlan.AlwaysFull("Smart Crop is off.");
+        }
+
+        var cap = FramingPlanner.ParseCap(contentAreaRatio);
+        if (cap == FramingCap.FullOnly)
+        {
+            progress.Report(JobProgress.Stage("Max crop is 16:9, so the whole frame is kept."));
+            return FramingPlan.AlwaysFull("Max crop is 16:9.");
+        }
+
+        progress.Report(JobProgress.Stage("Analyzing framing for Smart Crop..."));
+        var scan = await ScanFramingCachedAsync(source, job, progress, ct);
+        foreach (var note in scan.Notes) progress.Report(JobProgress.Stage(note));
+        var plan = FramingPlanner.Plan(scan, cap, FramingPlanner.ParseSensitivity(smartCropSensitivity));
+        progress.Report(JobProgress.Stage(plan.Summary));
+        return plan;
+    }
+
+    private async Task<FramingScan> ScanFramingCachedAsync(
+        string source, string job, IProgress<JobProgress> progress, CancellationToken ct)
+    {
+        var cachePath = _cache.GetFramingPath(source, "scan-v6|objects=" + ObjectDetector.IsModelAvailable);
         if (_cache.TryGetFraming(cachePath, out var cached)) return cached;
-        var analysis = await new SmartCropAnalyzer().AnalyzeAsync(source, job, ct, cropHeight);
-        try { _cache.StoreFraming(cachePath, analysis); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return analysis;
+        var scan = await new SmartCropAnalyzer().ScanAsync(source, job, ct, progress);
+        if (scan.IsAvailable)
+        {
+            try { _cache.StoreFraming(cachePath, scan); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return scan;
     }
 
     private async Task<string> DownloadAndJoinSegmentsAsync(

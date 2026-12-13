@@ -7,13 +7,13 @@ public sealed class ClipRenderer
 {
     public async Task RenderAsync(
         string source, string? assFile, string output, string workDir,
-        string? cropExpression, bool preserveFullFrame, IReadOnlyList<SmartCropSegment>? fullFrameSegments,
+        FramingPlan framing,
         string? framePngPath, string? fontFilePath, bool preserveSourceAspectRatio,
-        bool useFourByFiveContentFrame, IReadOnlyList<NarrationTrack> narrationTracks,
+        IReadOnlyList<NarrationTrack> narrationTracks,
         TtsOptions ttsOptions, CancellationToken ct, string metadataTitle = "", string metadataDescription = "",
         IProgress<JobProgress>? progress = null, string metadataDay = "", int metadataSlot = 0, string metadataMarket = "", string metadataLanguage = "",
         RenderPerformanceOptions? performance = null,
-        string sequenceRatio = "9:16", string contentAreaRatio = "9:16",
+        string sequenceRatio = "9:16",
         string metadataSourceUrl = "", string metadataSourceTitle = "", IReadOnlyList<SourceRange>? metadataSourceRanges = null)
     {
         var perf = performance ?? new RenderPerformanceOptions();
@@ -51,75 +51,11 @@ public sealed class ClipRenderer
 
         var graph = new List<string>();
         graph.Add("[0:v]setpts=PTS-STARTPTS,format=yuv420p[rate30]");
-        var baseLabel = "base";
         if (preserveSourceAspectRatio)
-        {
             graph.Add("[rate30]null[base]");
-        }
         else
-        {
-            var isSeqLandscape = string.Equals(sequenceRatio, "16:9", StringComparison.OrdinalIgnoreCase);
-            var seqW = isSeqLandscape ? 1920 : 1080;
-            var seqH = isSeqLandscape ? 1080 : 1920;
-            var bgW = isSeqLandscape ? 640 : 360;
-            var bgH = isSeqLandscape ? 360 : 640;
-
-            var effectiveContent = useFourByFiveContentFrame ? "4:5" : contentAreaRatio;
-            var (contentW, contentH) = (isSeqLandscape, effectiveContent) switch
-            {
-                (true, "4:5") => (864, 1080),
-                (true, "9:16") => (608, 1080),
-                (true, _) => (1920, 1080),
-                (false, "4:5") => (1080, 1350),
-                (false, "16:9") => (1080, 608),
-                _ => (1080, 1920)
-            };
-
-            var sameAsSequence = contentW == seqW && contentH == seqH;
-            var x = preserveFullFrame || string.IsNullOrWhiteSpace(cropExpression)
-                ? "(in_w-out_w)/2"
-                : cropExpression;
-            var intervals = preserveFullFrame
-                ? []
-                : fullFrameSegments?.Where(segment => segment.End > segment.Start).ToList() ?? [];
-
-            if (sameAsSequence)
-            {
-                if (intervals.Count == 0)
-                {
-                    graph.Add($"[rate30]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[base]");
-                }
-                else
-                {
-                    var enable = string.Join("+", intervals.Select(segment =>
-                        $"between(t,{F(segment.Start)},{F(segment.End)})"));
-                    graph.Add("[rate30]split=3[bgsrc][cropin][fitin]");
-                    graph.Add($"[bgsrc]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH},boxblur=40:5,eq=brightness=-0.35,format=yuv420p[blurredbg]");
-                    graph.Add($"[cropin]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH}:x='{x}':y='(ih-oh)/2'[cropped]");
-                    graph.Add($"[fitin]scale={seqW}:{seqH}:force_original_aspect_ratio=decrease[fit]");
-                    graph.Add("[blurredbg][fit]overlay=(W-w)/2:(H-h)/2[fallbackview]");
-                    graph.Add($"[cropped][fallbackview]overlay=0:0:enable='{enable}'[base]");
-                }
-            }
-            else
-            {
-                graph.Add(intervals.Count > 0
-                    ? "[rate30]split=3[bgsrc][cropin][fitin]"
-                    : "[rate30]split=2[bgsrc][cropin]");
-                graph.Add($"[bgsrc]scale={seqW}:{seqH}:force_original_aspect_ratio=increase,crop={seqW}:{seqH},boxblur=40:5,eq=brightness=-0.35,format=yuv420p[blurredbg]");
-                graph.Add($"[cropin]scale={contentW}:{contentH}:force_original_aspect_ratio=increase,crop={contentW}:{contentH}:x='{x}':y='(ih-oh)/2'[content]");
-                graph.Add("[blurredbg][content]overlay=(W-w)/2:(H-h)/2[base]");
-
-                if (intervals.Count > 0)
-                {
-                    var enable = string.Join("+", intervals.Select(segment =>
-                        $"between(t,{F(segment.Start)},{F(segment.End)})"));
-                    graph.Add($"[fitin]scale={contentW}:{contentH}:force_original_aspect_ratio=decrease[fullcontent]");
-                    graph.Add($"[base][fullcontent]overlay=(W-w)/2:(H-h)/2:enable='{enable}'[fallbackbase]");
-                    baseLabel = "fallbackbase";
-                }
-            }
-        }
+            graph.AddRange(FramingGraph.Build(framing, string.Equals(sequenceRatio, "16:9", StringComparison.OrdinalIgnoreCase)));
+        var baseLabel = "base";
 
         var captionInput = baseLabel;
         if (hasFrame)

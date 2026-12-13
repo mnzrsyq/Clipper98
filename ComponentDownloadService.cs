@@ -23,6 +23,9 @@ public sealed class ComponentDownloadService
 {
     private const string ModelName = "ggml-large-v3-turbo.bin";
     private const string FaceModelName = "haarcascade_frontalface_default.xml";
+    public const string YuNetComponent = "Face detection model (YuNet)";
+    public const string ObjectModelComponent = "Object detection model (RF-DETR Large)";
+    private const string YuNetUrl = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx";
     private static readonly HttpClient Http = CreateClient();
     private static readonly string ToolsDirectory = Path.Combine(AppContext.BaseDirectory, "tools");
     private static readonly string ModelsDirectory = Path.Combine(ToolsDirectory, "models");
@@ -64,6 +67,14 @@ public sealed class ComponentDownloadService
                         "https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_frontalface_default.xml",
                         Path.Combine(ModelsDirectory, FaceModelName), component, progress, cancellationToken);
                     break;
+                case YuNetComponent:
+                    await DownloadFileAsync(YuNetUrl,
+                        Path.Combine(ModelsDirectory, SmartCropAnalyzer.YuNetModelFileName), component, progress, cancellationToken);
+                    break;
+                case ObjectModelComponent:
+                    await DownloadFileAsync(ObjectDetector.ModelUrl,
+                        ObjectDetector.ModelPath, component, progress, cancellationToken);
+                    break;
                 case TtsService.AnimatedComponentName:
                     await new TtsService().EnsureAnimatedPythonAsync(
                         new Progress<JobProgress>(p => progress.Report(new ComponentDownloadProgress(
@@ -78,8 +89,17 @@ public sealed class ComponentDownloadService
         }
     }
 
+    /// <summary>Apakah file model Smart Crop (wajah YuNet / deteksi objek) sudah ada. Dipakai Setup dan pengecekan environment.</summary>
+    public static bool IsSmartCropModelPresent(string component) => component switch
+    {
+        YuNetComponent => File.Exists(Path.Combine(ModelsDirectory, SmartCropAnalyzer.YuNetModelFileName)),
+        ObjectModelComponent => ObjectDetector.IsModelAvailable,
+        _ => false
+    };
+
     private static bool IsMissing(string component) => component switch
     {
+        YuNetComponent or ObjectModelComponent => !IsSmartCropModelPresent(component),
         "yt-dlp.exe" => ProcessRunner.FindTool("yt-dlp") is null,
         "Node.js for YouTube" => ProcessRunner.FindTool("node") is null && ProcessRunner.FindCommand("node") is null,
         "ffmpeg.exe" => ProcessRunner.FindTool("ffmpeg") is null,

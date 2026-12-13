@@ -74,8 +74,7 @@ public MainWindow()
         ?? FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault();
     OutputBox.Text = _settings.OutputFolder;
     SetCombo(TtsProviderBox, _settings.TtsProvider);
-    SetCombo(SequenceRatioBox, string.IsNullOrWhiteSpace(_settings.SequenceRatio) ? "9:16" : _settings.SequenceRatio);
-    SetCombo(ContentAreaRatioBox, string.IsNullOrWhiteSpace(_settings.ContentAreaRatio) ? "9:16" : _settings.ContentAreaRatio);
+    LoadFramingControls(IsCondensedMode);
     if (TtsProviderBox.SelectedItem is null) SetCombo(TtsProviderBox, "fish");
     FishApiKeyBox.Password = _settings.FishApiKey;
     UpdateFishKeyVisibility();
@@ -231,8 +230,6 @@ private void ShortClipSubtitle_Changed(object sender, RoutedEventArgs e)
     UpdatePreview();
 }
 
-private void CondensedAspect_Changed(object sender, SelectionChangedEventArgs e) => UpdateModeDependentControls();
-
 private void UpdateModeDependentControls()
 {
     if (SubtitleSettingsPanel is null) return;
@@ -246,15 +243,17 @@ private void UpdateModeDependentControls()
     CondensedSubtitleCheckBox.IsEnabled = _cts is null && condensed;
     SubtitleSettingsPanel.IsEnabled = _cts is null && useSubtitles;
     LanguageBox.IsEnabled = _cts is null && useSubtitles;
-    var portraitOutput = condensed && SelectedText(CondensedAspectBox, "source") == "portrait";
+    if (_framingControlsForCondensed != condensed) LoadFramingControls(condensed);
+    var matchSource = condensed && SelectedText(SequenceRatioBox, "9:16") == "source";
     FramingHeaderText.Text = condensed ? "CONDENSED VIDEO FRAMING" : "SELECTED CLIP FRAMING";
-    SmartCropBox.ToolTip = portraitOutput
-        ? "On: the main 4:5 area follows the face. Off: the 4:5 area stays centered. Output remains 9:16 with a blurred background."
-        : "On: the 9:16 crop follows the main face. Off: show the full video frame over a blurred background.";
-    SmartCropHelpText.Text = portraitOutput
-        ? "The video uses a centered 4:5 crop inside the 9:16 canvas, with a blurred background above and below. If no face is detected, the full image fills the 4:5 area."
-        : "If Smart Crop cannot detect a face for at least two seconds, the preview temporarily shows the full video over a blurred background.";
-    SmartCropBox.IsEnabled = _cts is null && (!condensed || portraitOutput);
+    SequenceSourceItem.Visibility = condensed ? Visibility.Visible : Visibility.Collapsed;
+    SmartCropBox.ToolTip = "On: switches between 9:16, 4:5 and full frame, never tighter than Max crop. Off: the whole frame is kept over a blurred background.";
+    SmartCropHelpText.Text = matchSource
+        ? "The video keeps its original aspect ratio and no framing is applied."
+        : "Smart Crop never crops tighter than Max crop. When faces are small or spread out, or a vehicle fills the frame, the whole video is shown over a blurred background.";
+    SmartCropBox.IsEnabled = _cts is null && !matchSource;
+    ContentAreaRatioBox.IsEnabled = _cts is null && !matchSource;
+    SmartCropSensitivityBox.IsEnabled = _cts is null && !matchSource;
     FrameUploadButton.IsEnabled = _cts is null && !condensed;
     FrameRemoveButton.IsEnabled = _cts is null && !condensed;
     CondensedNarrationCheckBox.IsEnabled = _cts is null && condensed;
@@ -264,11 +263,42 @@ private void UpdateModeDependentControls()
 
 private void FramingRatio_Changed(object sender, SelectionChangedEventArgs e)
 {
-    if (!_windowReady) return;
-    _settings.SequenceRatio = SelectedText(SequenceRatioBox, "9:16");
-    _settings.ContentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16");
+    if (!_windowReady || _loadingFramingControls) return;
+    var condensed = IsCondensedMode;
+    if (condensed)
+    {
+        _settings.CondensedSequenceRatio = SelectedText(SequenceRatioBox, "source");
+        _settings.CondensedContentAreaRatio = SelectedText(ContentAreaRatioBox, "4:5");
+    }
+    else
+    {
+        _settings.SequenceRatio = SelectedText(SequenceRatioBox, "9:16");
+        _settings.ContentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16");
+    }
+    _settings.SmartCropSensitivity = SelectedText(SmartCropSensitivityBox, "balanced");
     SettingsStore.Save(_settings);
+    UpdateModeDependentControls();
     UpdatePreview();
+}
+
+private bool? _framingControlsForCondensed;
+private bool _loadingFramingControls;
+
+/// <summary>Canvas dan Max crop disimpan terpisah untuk Short Clips dan Condense Video.</summary>
+private void LoadFramingControls(bool condensed)
+{
+    _loadingFramingControls = true;
+    try
+    {
+        var sequence = condensed ? _settings.CondensedSequenceRatio : _settings.SequenceRatio;
+        var content = condensed ? _settings.CondensedContentAreaRatio : _settings.ContentAreaRatio;
+        SequenceSourceItem.Visibility = condensed ? Visibility.Visible : Visibility.Collapsed;
+        SetCombo(SequenceRatioBox, string.IsNullOrWhiteSpace(sequence) || (!condensed && sequence == "source") ? "9:16" : sequence);
+        SetCombo(ContentAreaRatioBox, string.IsNullOrWhiteSpace(content) ? (condensed ? "4:5" : "9:16") : content);
+        SetCombo(SmartCropSensitivityBox, string.IsNullOrWhiteSpace(_settings.SmartCropSensitivity) ? "balanced" : _settings.SmartCropSensitivity);
+        _framingControlsForCondensed = condensed;
+    }
+    finally { _loadingFramingControls = false; }
 }
 
 private void NarrationEnabled_Changed(object sender, RoutedEventArgs e)
@@ -513,8 +543,9 @@ private async void RenderSelectedClipsAsync()
                 || clip.KeptSegments.Any(segment => string.IsNullOrWhiteSpace(segment.Narration))))
             throw new InvalidOperationException("The manifest does not include narration for every segment. Copy the Gemini prompt again with narration enabled, then import the updated manifest.");
         var subtitleSource = "whisper";
-        var preserveSourceAspect = isCondensed && SelectedText(CondensedAspectBox, "source") == "source";
-        var useFourByFiveFrame = isCondensed && !preserveSourceAspect;
+        var sequenceRatio = SelectedText(SequenceRatioBox, "9:16");
+        var preserveSourceAspect = isCondensed && sequenceRatio == "source";
+        if (sequenceRatio == "source") sequenceRatio = "9:16";
         var framePath = isCondensed ? string.Empty : _settings.FramePngPath;
         var ttsOptions = ReadTtsOptions();
         if (!string.IsNullOrWhiteSpace(framePath) && !File.Exists(framePath))
@@ -522,7 +553,6 @@ private async void RenderSelectedClipsAsync()
 
         var outputFolder = OutputBox.Text;
         var style = ReadStyle();
-        var sequenceRatio = SelectedText(SequenceRatioBox, "9:16");
         var contentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16");
         var enableOpeningMotion = false;
         var enableThumbnailVo = ThumbnailVoEnabledCheckBox?.IsChecked == true;
@@ -624,7 +654,7 @@ private async void RenderSelectedClipsAsync()
                     renderClip.Hook = string.Empty; // Priority: use composite.segments VO instead of hook
                 var clipUseSubtitles = compositeJob is not null && includeIntroSub ? false : useSubtitles;
                 var file = await RenderViaCliAsync(clipUrl, clipScan, renderClip, style, thumbnailStyle, outputFolder, language, subtitleSource,
-                    framePath, clipUseSubtitles, preserveSourceAspect, useFourByFiveFrame, useNarration, ttsOptions, performance, progress, cts.Token);
+                    framePath, clipUseSubtitles, preserveSourceAspect, useNarration, ttsOptions, performance, progress, cts.Token);
                 if (compositeJob is not null && activeCompositeManifest is not null && compositeSourcePaths is not null && compositeSourceOffsets is not null)
                 {
                     await ApplyCompositeIntroAsync(
@@ -713,7 +743,7 @@ private void OnRenderProgress(JobProgress p, int index, int total)
 private async Task<string> RenderViaCliAsync(
     string url, ScanResult scan, ClipCandidate clip, CaptionStyle style, ThumbnailHookStyle thumbnailStyle, string outputFolder,
     string language, string subtitleSource, string framePath, bool useSubtitles, bool preserveSourceAspect,
-    bool useFourByFiveFrame, bool useNarration, TtsOptions ttsOptions, RenderPerformanceOptions performance,
+    bool useNarration, TtsOptions ttsOptions, RenderPerformanceOptions performance,
     IProgress<JobProgress> progress, CancellationToken ct)
 {
     var engine = Path.Combine(AppContext.BaseDirectory, "Clipper98.exe");
@@ -761,9 +791,9 @@ private async Task<string> RenderViaCliAsync(
         UseNarration = useNarration,
         TtsOptions = ttsOptions,
         PreserveSourceAspectRatio = preserveSourceAspect,
-        UseFourByFiveContentFrame = useFourByFiveFrame,
-        SequenceRatio = SelectedText(SequenceRatioBox, "9:16"),
+        SequenceRatio = SelectedText(SequenceRatioBox, "9:16") == "source" ? "9:16" : SelectedText(SequenceRatioBox, "9:16"),
         ContentAreaRatio = SelectedText(ContentAreaRatioBox, "9:16"),
+        SmartCropSensitivity = SelectedText(SmartCropSensitivityBox, "balanced"),
         CaptionStyle = style,
         ThumbnailHookStyle = thumbnailStyle,
         OutputFolder = outputFolder,
@@ -2593,6 +2623,8 @@ private void SetupButton_Click(object sender, RoutedEventArgs e)
         ("whisper-cli.exe", ProcessRunner.FindTool("whisper-cli") is not null),
         ("Whisper Large-v3-Turbo", File.Exists(Path.Combine(models, "ggml-large-v3-turbo.bin"))),
         ("Face detection model", File.Exists(Path.Combine(models, "haarcascade_frontalface_default.xml"))),
+        (ComponentDownloadService.YuNetComponent, ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.YuNetComponent)),
+        (ComponentDownloadService.ObjectModelComponent, ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.ObjectModelComponent)),
         (TtsService.AnimatedComponentName, TtsService.IsAnimatedEnvironmentReady()),
         ("OpenCV native runtime", File.Exists(Path.Combine(AppContext.BaseDirectory, "OpenCvSharpExtern.dll")) || File.Exists(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "OpenCvSharpExtern.dll"))),
         ("PNG frame", string.IsNullOrWhiteSpace(_settings.FramePngPath) || File.Exists(_settings.FramePngPath))
@@ -2600,7 +2632,8 @@ private void SetupButton_Click(object sender, RoutedEventArgs e)
     var report = string.Join(Environment.NewLine, checks.Select(item => $"{item.Item1}: {(item.Item2 ? "OK" : "Missing")}"));
     var downloadable = new HashSet<string>(StringComparer.Ordinal)
     {
-        "yt-dlp.exe", "Node.js for YouTube", "ffmpeg.exe", "whisper-cli.exe", "Whisper Large-v3-Turbo", "Face detection model", TtsService.AnimatedComponentName
+        "yt-dlp.exe", "Node.js for YouTube", "ffmpeg.exe", "whisper-cli.exe", "Whisper Large-v3-Turbo", "Face detection model",
+        ComponentDownloadService.YuNetComponent, ComponentDownloadService.ObjectModelComponent, TtsService.AnimatedComponentName
     };
     var missing = checks.Where(item => !item.Item2 && downloadable.Contains(item.Item1)).Select(item => item.Item1).ToList();
     new SetupWindow(report, missing, _settings) { Owner = this }.ShowDialog();
@@ -3305,7 +3338,6 @@ private void ToggleBusy(bool busy)
 {
     ProcessingModeBox.IsEnabled = !busy;
     TargetDurationBox.IsEnabled = !busy;
-    CondensedAspectBox.IsEnabled = !busy;
     ShortClipSubtitleCheckBox.IsEnabled = !busy;
     CondensedSubtitleCheckBox.IsEnabled = !busy;
     TtsProviderBox.IsEnabled = !busy;

@@ -640,9 +640,9 @@ public sealed class RenderJobRequest
     public bool UseNarration { get; set; }
     public TtsOptions TtsOptions { get; set; } = new();
     public bool PreserveSourceAspectRatio { get; set; }
-    public bool UseFourByFiveContentFrame { get; set; }
     public string SequenceRatio { get; set; } = "9:16";
     public string ContentAreaRatio { get; set; } = "9:16";
+    public string SmartCropSensitivity { get; set; } = "balanced";
     public CaptionStyle CaptionStyle { get; set; } = new();
     public ThumbnailHookStyle ThumbnailHookStyle { get; set; } = new();
     public string OutputFolder { get; set; } = string.Empty;
@@ -686,6 +686,10 @@ public sealed class AppSettings
     public RenderPerformanceOptions RenderPerformance { get; set; } = new();
     public string SequenceRatio { get; set; } = "9:16";
     public string ContentAreaRatio { get; set; } = "9:16";
+    // Pengaturan framing mode Condense disimpan terpisah dari Short Clips.
+    public string CondensedSequenceRatio { get; set; } = "source";
+    public string CondensedContentAreaRatio { get; set; } = "4:5";
+    public string SmartCropSensitivity { get; set; } = "balanced";
     public RenderPerformanceOptions Performance { get; set; } = new();
     public string YouTubeClientSecretsJson { get; set; } = string.Empty;
     public string LastYouTubeChannelTitle { get; set; } = string.Empty;

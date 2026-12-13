@@ -25,7 +25,9 @@ Simpan hanya isi manifest, mulai dari `CLIPPER_JOB =` sampai kurung penutup tera
 
 - Pada **Klip Pendek**, pilih kandidat yang ingin dirender dan atur subtitle atau framing.
 - Pada **Ringkas Video**, periksa urutan bagian yang dipertahankan. Voice-over tersedia sebagai pilihan.
-- **Smart Crop** mengikuti wajah bila terdeteksi. Tanpa Smart Crop, Clipper98 menampilkan seluruh frame dengan latar blur pada output vertikal.
+- **Canvas** menentukan video vertikal atau horizontal. **Max crop** membatasi seberapa ketat Smart Crop boleh memotong (9:16, 4:5, atau hanya full frame).
+- **Smart Crop** berpindah antara 9:16, 4:5, dan full frame sesuai wajah, orang, dan kendaraan yang terdeteksi, tidak pernah lebih ketat dari Max crop. Tanpa Smart Crop, Clipper98 menampilkan seluruh frame dengan latar blur.
+- Model deteksi objek diunduh dari **SETUP > Download missing components**. Tanpa model itu Smart Crop tetap jalan memakai wajah saja.
 - Folder hasil bisa diubah dari aplikasi. Default-nya `Videos\Clipper98`.
 - Untuk subtitle, pilih **Otomatis** atau **Whisper**. Jika subtitle YouTube tidak tersedia dan subtitle aktif, Clipper98 dapat memakai Whisper Large-v3-Turbo.
 - **HAPUS TEMP/CACHE** membersihkan cache lokal tanpa menghapus hasil video atau pengaturan.
