@@ -75,14 +75,6 @@ public sealed class ComponentDownloadService
                     await DownloadFileAsync(ObjectDetector.ModelUrl,
                         ObjectDetector.ModelPath, component, progress, cancellationToken);
                     break;
-                case TtsService.AnimatedComponentName:
-                    await new TtsService().EnsureAnimatedPythonAsync(
-                        new Progress<JobProgress>(p => progress.Report(new ComponentDownloadProgress(
-                            p.Message.Length > 0 ? p.Message : component,
-                            (long)(p.Percent ?? 0),
-                            p.Percent is not null ? 100 : null))),
-                        cancellationToken);
-                    break;
                 default:
                     throw new InvalidOperationException($"Unknown component: {component}");
             }
@@ -106,7 +98,6 @@ public sealed class ComponentDownloadService
         "whisper-cli.exe" => ProcessRunner.FindTool("whisper-cli") is null,
         "Whisper Large-v3-Turbo" => !File.Exists(Path.Combine(ModelsDirectory, ModelName)),
         "Face detection model" => !File.Exists(Path.Combine(ModelsDirectory, FaceModelName)),
-        TtsService.AnimatedComponentName => !TtsService.IsAnimatedEnvironmentReady(),
         _ => true
     };
 
@@ -127,7 +118,6 @@ public sealed class ComponentDownloadService
             await using var output = new FileStream(Path.Combine(ToolsDirectory, "ffmpeg.exe"), FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
             await input.CopyToAsync(output, cancellationToken);
             output.Close();
-            // ffprobe dipakai tab Animated untuk mengukur durasi tiap kalimat.
             var probe = zip.Entries.FirstOrDefault(item =>
                 item.FullName.Replace('\\', '/').EndsWith("/bin/ffprobe.exe", StringComparison.OrdinalIgnoreCase));
             if (probe is not null)

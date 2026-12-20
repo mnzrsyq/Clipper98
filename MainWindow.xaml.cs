@@ -100,13 +100,11 @@ public MainWindow()
     }
     SetCombo(OpeningIntroModeBox, "none");
     ThumbnailVoEnabledCheckBox.IsChecked = _settings.EnableColdOpenVo;
-    FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
-    InitializeAnimatedTab();
-    Closing += (_, _) =>
-    {
-        ShutdownAnimatedTab();
-        SaveEditorAndThumbnailPreferences();
-    };
+        FramePathText.Text = string.IsNullOrWhiteSpace(_settings.FramePngPath) ? "No frame selected" : _settings.FramePngPath;
+        Closing += (_, _) =>
+        {
+            SaveEditorAndThumbnailPreferences();
+        };
     Loaded += (_, _) =>
     {
         _windowReady = true;
@@ -999,14 +997,13 @@ private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
     Process.Start(new ProcessStartInfo { FileName = OutputBox.Text, UseShellExecute = true });
 }
 
-private enum WorkspaceTab { Editor, Thumbnail, Animated, Publisher }
+private enum WorkspaceTab { Editor, Thumbnail, Publisher }
 
 private void WorkspaceMode_Click(object sender, RoutedEventArgs e)
 {
     var tab = sender switch
     {
         var button when ReferenceEquals(button, ThumbnailModeButton) => WorkspaceTab.Thumbnail,
-        var button when ReferenceEquals(button, AnimatedModeButton) => WorkspaceTab.Animated,
         var button when ReferenceEquals(button, YouTubeModeButton) => WorkspaceTab.Publisher,
         _ => WorkspaceTab.Editor
     };
@@ -1017,12 +1014,10 @@ private void SetWorkspaceMode(WorkspaceTab tab)
 {
     var isEditor = tab == WorkspaceTab.Editor;
     var isThumbnail = tab == WorkspaceTab.Thumbnail;
-    var isAnimated = tab == WorkspaceTab.Animated;
     var isPublisher = tab == WorkspaceTab.Publisher;
 
     EditorModeButton.IsChecked = isEditor;
     ThumbnailModeButton.IsChecked = isThumbnail;
-    AnimatedModeButton.IsChecked = isAnimated;
     YouTubeModeButton.IsChecked = isPublisher;
 
     EditorSourcePanel.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
@@ -1032,11 +1027,9 @@ private void SetWorkspaceMode(WorkspaceTab tab)
     EditorStyleGroup.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
 
     ThumbnailWorkspacePanel.Visibility = isThumbnail ? Visibility.Visible : Visibility.Collapsed;
-    AnimatedWorkspacePanel.Visibility = isAnimated ? Visibility.Visible : Visibility.Collapsed;
     YouTubeWorkspacePanel.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
 
-    EditorFooter.Visibility = isPublisher || isAnimated ? Visibility.Collapsed : Visibility.Visible;
-    AnimatedFooter.Visibility = isAnimated ? Visibility.Visible : Visibility.Collapsed;
+    EditorFooter.Visibility = isPublisher ? Visibility.Collapsed : Visibility.Visible;
     UploadFooter.Visibility = isPublisher ? Visibility.Visible : Visibility.Collapsed;
 
     if (isThumbnail)
@@ -2628,7 +2621,6 @@ private void SetupButton_Click(object sender, RoutedEventArgs e)
         ("Face detection model", File.Exists(Path.Combine(models, "haarcascade_frontalface_default.xml"))),
         (ComponentDownloadService.YuNetComponent, ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.YuNetComponent)),
         (ComponentDownloadService.ObjectModelComponent, ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.ObjectModelComponent)),
-        (TtsService.AnimatedComponentName, TtsService.IsAnimatedEnvironmentReady()),
         ("OpenCV native runtime", File.Exists(Path.Combine(AppContext.BaseDirectory, "OpenCvSharpExtern.dll")) || File.Exists(Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "OpenCvSharpExtern.dll"))),
         ("PNG frame", string.IsNullOrWhiteSpace(_settings.FramePngPath) || File.Exists(_settings.FramePngPath))
     };
@@ -2636,7 +2628,7 @@ private void SetupButton_Click(object sender, RoutedEventArgs e)
     var downloadable = new HashSet<string>(StringComparer.Ordinal)
     {
         "yt-dlp.exe", "Node.js for YouTube", "ffmpeg.exe", "whisper-cli.exe", "Whisper Large-v3-Turbo", "Face detection model",
-        ComponentDownloadService.YuNetComponent, ComponentDownloadService.ObjectModelComponent, TtsService.AnimatedComponentName
+        ComponentDownloadService.YuNetComponent, ComponentDownloadService.ObjectModelComponent
     };
     var missing = checks.Where(item => !item.Item2 && downloadable.Contains(item.Item1)).Select(item => item.Item1).ToList();
     new SetupWindow(report, missing, _settings) { Owner = this }.ShowDialog();
@@ -3423,7 +3415,6 @@ private void ToggleBusy(bool busy)
     ClearOutputFolderButton.IsEnabled = !busy;
     SetupButton.IsEnabled = !busy;
     EditorModeButton.IsEnabled = !busy;
-    AnimatedModeButton.IsEnabled = !busy;
     YouTubeModeButton.IsEnabled = !busy;
     UpdateModeDependentControls();
     Cursor = busy ? System.Windows.Input.Cursors.Wait : System.Windows.Input.Cursors.Arrow;

@@ -171,8 +171,7 @@ public partial class SetupWindow : Window
             ["Whisper Large-v3-Turbo"] = File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "ggml-large-v3-turbo.bin")),
             ["Face detection model"] = File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml")),
             [ComponentDownloadService.YuNetComponent] = ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.YuNetComponent),
-            [ComponentDownloadService.ObjectModelComponent] = ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.ObjectModelComponent),
-            [TtsService.AnimatedComponentName] = TtsService.IsAnimatedEnvironmentReady()
+            [ComponentDownloadService.ObjectModelComponent] = ComponentDownloadService.IsSmartCropModelPresent(ComponentDownloadService.ObjectModelComponent)
         };
         ChecksBox.Text = string.Join(Environment.NewLine, ChecksBox.Text.Split(Environment.NewLine)
             .Select(line =>
@@ -196,7 +195,6 @@ public partial class SetupWindow : Window
         "Face detection model" => !File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "models", "haarcascade_frontalface_default.xml")),
         ComponentDownloadService.YuNetComponent or ComponentDownloadService.ObjectModelComponent
             => !ComponentDownloadService.IsSmartCropModelPresent(component),
-        TtsService.AnimatedComponentName => !TtsService.IsAnimatedEnvironmentReady(),
         _ => false
     };
 
