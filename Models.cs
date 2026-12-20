@@ -522,6 +522,7 @@ public sealed class CaptionStyle
     public string FontFilePath { get; set; } = string.Empty;
     public bool FontBold { get; set; } = true;
     public bool FontItalic { get; set; }
+    public int FontWeight { get; set; } = 700; // OpenType weight: 400=Regular, 700=Bold
     public int FontSize { get; set; } = 100;
     public double LetterSpacing { get; set; }
     public int LineSpacing { get; set; } = 10;

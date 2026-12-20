@@ -72,6 +72,9 @@ public MainWindow()
     FontBox.SelectedItem = FontBox.Items.OfType<SubtitleFontOption>()
         .FirstOrDefault(option => option.FamilyName.Equals("Segoe UI", StringComparison.OrdinalIgnoreCase))
         ?? FontBox.Items.OfType<SubtitleFontOption>().FirstOrDefault();
+    // Initialize FontStyleBox with available faces for the default font
+    if (FontBox.SelectedItem is SubtitleFontOption defaultFont)
+        UpdateFontStyleBox(defaultFont.FamilyName);
     OutputBox.Text = _settings.OutputFolder;
     SetCombo(TtsProviderBox, _settings.TtsProvider);
     LoadFramingControls(IsCondensedMode);
@@ -2747,9 +2750,30 @@ private void ImportFontButton_Click(object sender, RoutedEventArgs e)
 
 private void FontBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
 {
-    if (!_windowReady || FontBox.SelectedItem is not SubtitleFontOption) return;
+    if (!_windowReady || FontBox.SelectedItem is not SubtitleFontOption selected) return;
+    
+    // Update FontStyleBox with available faces for the selected font family
+    UpdateFontStyleBox(selected.FamilyName);
+    
     UpdatePreview();
     SaveEditorAndThumbnailPreferences();
+}
+
+private void UpdateFontStyleBox(string familyName)
+{
+    var availableFaces = SubtitleFonts.GetAvailableFaces(familyName);
+    var currentTag = SelectedText(FontStyleBox, "regular");
+    
+    FontStyleBox.Items.Clear();
+    foreach (var face in availableFaces)
+    {
+        var item = new ComboBoxItem { Content = face.DisplayName, Tag = face.Tag };
+        FontStyleBox.Items.Add(item);
+    }
+    
+    // Try to preserve the current style selection if available
+    var matchingIndex = availableFaces.ToList().FindIndex(f => f.Tag == currentTag);
+    FontStyleBox.SelectedIndex = matchingIndex >= 0 ? matchingIndex : 0;
 }
 
 private void FrameRemoveButton_Click(object sender, RoutedEventArgs e)
@@ -2978,6 +3002,9 @@ private void ApplyCaptionStyle(CaptionStyle style)
         && string.Equals(option.FilePath, style.FontFilePath, StringComparison.OrdinalIgnoreCase));
     if (font is not null) FontBox.SelectedItem = font;
     else SetFontFamily(style.FontName);
+    // Set font style based on saved weight and italic
+    var styleTag = $"{(style.FontWeight > 0 ? style.FontWeight : (style.FontBold ? 700 : 400))}|{(style.FontItalic ? "italic" : "normal")}";
+    SetCombo(FontStyleBox, styleTag);
     FontSizeSlider.Value = Math.Clamp(style.FontSize, (int)FontSizeSlider.Minimum, (int)FontSizeSlider.Maximum);
     SetColorChoice(TextColorBox, TextColorHexBox, style.TextColor);
     SetColorChoice(HighlightColorBox, HighlightColorHexBox, style.HighlightColor);
@@ -3163,8 +3190,9 @@ private CaptionStyle ReadStyle() => new()
 {
     FontName = (FontBox?.SelectedItem as SubtitleFontOption)?.FamilyName ?? "Segoe UI",
     FontFilePath = (FontBox?.SelectedItem as SubtitleFontOption)?.FilePath ?? string.Empty,
-    FontBold = SelectedText(FontStyleBox, "bold") is "bold" or "bold-italic",
-    FontItalic = SelectedText(FontStyleBox, "regular") is "italic" or "bold-italic",
+    FontBold = ParseFontStyleTag(SelectedText(FontStyleBox, "regular")).IsBold,
+    FontItalic = ParseFontStyleTag(SelectedText(FontStyleBox, "regular")).IsItalic,
+    FontWeight = ParseFontStyleTag(SelectedText(FontStyleBox, "regular")).Weight,
     FontSize = (int)(FontSizeSlider?.Value ?? 100),
     LetterSpacing = LetterSpacingSlider?.Value ?? 0,
     LineSpacing = (int)(LineSpacingSlider?.Value ?? 10),
@@ -3186,6 +3214,29 @@ private CaptionStyle ReadStyle() => new()
     NeonGlow = _look.NeonGlow,
     AnimationPreset = _look.AnimationPreset
 };
+
+private static (bool IsBold, bool IsItalic, int Weight) ParseFontStyleTag(string tag)
+{
+    if (string.IsNullOrWhiteSpace(tag)) return (false, false, 700);
+    
+    var parts = tag.Split('|');
+    if (parts.Length >= 2)
+    {
+        if (int.TryParse(parts[0], out var weight))
+        {
+            var isBold = weight >= 600; // SemiBold threshold
+            var isItalic = parts[1].Equals("italic", StringComparison.OrdinalIgnoreCase);
+            return (isBold, isItalic, weight);
+        }
+    }
+    
+    // Fallback to old tag format
+    var isBoldFallback = tag.Equals("bold", StringComparison.OrdinalIgnoreCase) 
+                         || tag.Equals("bold-italic", StringComparison.OrdinalIgnoreCase);
+    var isItalicFallback = tag.Equals("italic", StringComparison.OrdinalIgnoreCase) 
+                           || tag.Equals("bold-italic", StringComparison.OrdinalIgnoreCase);
+    return (isBoldFallback, isItalicFallback, isBoldFallback ? 700 : 400);
+}
 
 private TtsOptions ReadTtsOptions() => new()
 {

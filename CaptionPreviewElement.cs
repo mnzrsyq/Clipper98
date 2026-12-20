@@ -37,7 +37,8 @@ public sealed class CaptionPreviewElement : FrameworkElement
         var lines = _style.WordByWord
             ? new List<List<string>> { new() { CaptionTextCase.Transform(ActiveSampleWord, _style.TextCase) } }
             : groups.FirstOrDefault() ?? new List<List<string>> { new() { "INI" } };
-        var weight = _style.FontBold ? FontWeights.Bold : FontWeights.Normal;
+        var weightValue = _style.FontWeight > 0 ? _style.FontWeight : (_style.FontBold ? 700 : 400);
+        var weight = FontWeight.FromOpenTypeWeight(weightValue);
         var slant = _style.FontItalic ? FontStyles.Italic : FontStyles.Normal;
         var typeface = new Typeface(_fontFamily, slant, weight, FontStretches.Normal);
         var fontSize = (double)_style.FontSize;
