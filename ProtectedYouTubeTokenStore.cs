@@ -35,11 +35,16 @@ public sealed class ProtectedYouTubeTokenStore : IDataStore
     }
 
     public Task ClearAsync()
-    {
-        if (Directory.Exists(StoreFolder))
-            Directory.Delete(StoreFolder, true);
-        return Task.CompletedTask;
-    }
+        {
+            if (Directory.Exists(StoreFolder))
+                Directory.Delete(StoreFolder, true);
+            return Task.CompletedTask;
+        }
+
+        public static bool HasStoredToken()
+        {
+            return Directory.Exists(StoreFolder) && Directory.EnumerateFiles(StoreFolder).Any();
+        }
 
     private static string GetPath<T>(string key)
     {

@@ -693,6 +693,7 @@ public sealed class AppSettings
     public string SmartCropSensitivity { get; set; } = "balanced";
     public RenderPerformanceOptions Performance { get; set; } = new();
     public string YouTubeClientSecretsJson { get; set; } = string.Empty;
+    public string YouTubeBrowserPath { get; set; } = string.Empty;
     public string LastYouTubeChannelTitle { get; set; } = string.Empty;
     public DateTimeOffset? LastUploadedPublishAt { get; set; }
     public string LastUploadedVideoId { get; set; } = string.Empty;
@@ -702,7 +703,16 @@ public sealed class AppSettings
     public List<string> CustomIdPublishSlots { get; set; } = ["11:30", "16:30", "19:00"];
     public int AdditionalSlotIntervalHours { get; set; } = 3;
     public List<YouTubeUploadItem> YouTubeUploadQueue { get; set; } = [];
+    public List<YouTubeAccount> YouTubeAccounts { get; set; } = [];
+    public string? ActiveYouTubeAccountId { get; set; } = string.Empty;
 }
+
+
+    public class YouTubeAccount
+    {
+        public string Id { get; set; } = string.Empty;  // YouTube channel ID
+        public string Title { get; set; } = string.Empty; // Channel title
+    }
 
 public sealed class YouTubeUploadItem : INotifyPropertyChanged
 {

@@ -112,6 +112,7 @@ public MainWindow()
         LoadFramePreview();
         UpdatePreview();
         ScheduleThumbnailPreview();
+        RefreshYouTubeAccountCombo();
     };
     WriteLog("Clipper 98 is ready.");
 }
@@ -1647,22 +1648,32 @@ private BrowserOption? PromptSelectBrowser()
 
 private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
 {
+    // Kalau sudah terkoneksi, tawarkan disconnect akun aktif
     if (_youtubeService is not null)
     {
-        var choice = WpfMessageBox.Show(this,
-            "Disconnect the YouTube account on this PC? Clipper will remove its saved sign-in token.",
+        var disconnectChoice = WpfMessageBox.Show(this,
+            "Disconnect akun YouTube aktif di PC ini? Token login akun ini akan dihapus.",
             "Disconnect YouTube", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (choice != MessageBoxResult.Yes) return;
+        if (disconnectChoice != MessageBoxResult.Yes) return;
 
+        var activeId = _settings.ActiveYouTubeAccountId;
         _youtubeService.Dispose();
         _youtubeService = null;
         _youtubeUploader.Disconnect();
-        await new ProtectedYouTubeTokenStore().ClearAsync();
+        if (!string.IsNullOrWhiteSpace(activeId))
+        {
+            _settings.YouTubeAccounts.RemoveAll(a => a.Id == activeId);
+        }
+        _settings.ActiveYouTubeAccountId = string.Empty;
+        _settings.LastYouTubeChannelTitle = string.Empty;
+        SettingsStore.Save(_settings);
+        RefreshYouTubeAccountCombo();
         UpdateQueueActionButtons();
         SetStatus("STATUS: YouTube account disconnected on this PC.");
         return;
     }
 
+    // Pastikan punya client secrets
     if (string.IsNullOrWhiteSpace(_settings.YouTubeClientSecretsJson))
     {
         var dialog = new WpfOpenFileDialog
@@ -1688,6 +1699,146 @@ private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
         }
     }
 
+    // Kalau sudah ada akun tersimpan, pilih dari daftar (dropdown-style dialog)
+    if (_settings.YouTubeAccounts.Count > 0)
+    {
+        var options = _settings.YouTubeAccounts.Select(a => a.Title).ToList();
+        options.Add("+ Tambah akun baru...");
+        var pick = PromptSelectAccount(options);
+        if (pick is null) return; // user cancel
+
+        if (pick == "+ Tambah akun baru...")
+        {
+            await ConnectNewYouTubeAccountAsync();
+            return;
+        }
+
+        var selectedAccount = _settings.YouTubeAccounts.FirstOrDefault(a => a.Title == pick);
+        if (selectedAccount is not null)
+            await RestoreYouTubeAccountAsync(selectedAccount);
+        return;
+    }
+
+    // Belum ada akun tersimpan -> login baru
+    await ConnectNewYouTubeAccountAsync();
+}
+
+private bool _suppressAccountComboEvent;
+
+private void RefreshYouTubeAccountCombo()
+{
+    if (YouTubeAccountCombo is null) return;
+    _suppressAccountComboEvent = true;
+    try
+    {
+        var items = _settings.YouTubeAccounts.Select(a => a.Title).ToList();
+        items.Add("+ Tambah akun baru...");
+        if (_settings.YouTubeAccounts.Count == 0)
+            items.Insert(0, "(belum ada akun)");
+        YouTubeAccountCombo.ItemsSource = items;
+
+        var activeTitle = _settings.YouTubeAccounts.FirstOrDefault(a => a.Id == _settings.ActiveYouTubeAccountId)?.Title;
+        YouTubeAccountCombo.SelectedItem = activeTitle ?? items[0];
+    }
+    finally
+    {
+        _suppressAccountComboEvent = false;
+    }
+}
+
+private async void YouTubeAccountCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+{
+    if (_suppressAccountComboEvent) return;
+    var selectedTitle = YouTubeAccountCombo.SelectedItem as string;
+    if (string.IsNullOrWhiteSpace(selectedTitle) || selectedTitle == "(belum ada akun)") return;
+
+    if (selectedTitle == "+ Tambah akun baru...")
+    {
+        RefreshYouTubeAccountCombo(); // balikin tampilan ke akun aktif
+        await ConnectNewYouTubeAccountAsync();
+        return;
+    }
+
+    var account = _settings.YouTubeAccounts.FirstOrDefault(a => a.Title == selectedTitle);
+    if (account is null || account.Id == _settings.ActiveYouTubeAccountId) return;
+
+    // Switch akun: lepas service lama lalu restore akun baru
+    _youtubeService?.Dispose();
+    _youtubeService = null;
+    _youtubeUploader.Disconnect();
+    await RestoreYouTubeAccountAsync(account);
+}
+
+private string? PromptSelectAccount(List<string> options)
+{
+    var win = new Window
+    {
+        Title = "Pilih Akun YouTube",
+        Width = 420, Height = 210,
+        WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        Owner = this,
+        ResizeMode = ResizeMode.NoResize,
+        WindowStyle = WindowStyle.ToolWindow
+    };
+    var panel = new StackPanel { Margin = new Thickness(14) };
+    panel.Children.Add(new TextBlock { Text = "Pilih akun YouTube yang mau dipakai:", Margin = new Thickness(0, 0, 0, 8) });
+    var combo = new System.Windows.Controls.ComboBox { ItemsSource = options, SelectedIndex = 0, Height = 28 };
+    panel.Children.Add(combo);
+    var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+    var okBtn = new System.Windows.Controls.Button { Content = "OK", Width = 90, Height = 28, IsDefault = true };
+    var cancelBtn = new System.Windows.Controls.Button { Content = "CANCEL", Width = 80, Height = 28, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
+    okBtn.Click += (_, _) => { win.DialogResult = true; win.Close(); };
+    btnRow.Children.Add(okBtn);
+    btnRow.Children.Add(cancelBtn);
+    panel.Children.Add(btnRow);
+    win.Content = panel;
+    return win.ShowDialog() == true ? combo.SelectedItem as string : null;
+}
+
+private async Task RestoreYouTubeAccountAsync(YouTubeAccount account)
+{
+    string? browserPath = !string.IsNullOrWhiteSpace(_settings.YouTubeBrowserPath) && File.Exists(_settings.YouTubeBrowserPath)
+        ? _settings.YouTubeBrowserPath
+        : null;
+
+    _youtubeCts = new CancellationTokenSource();
+    YouTubeConnectionButton.IsEnabled = false;
+    UploadDisabledButton.IsEnabled = false;
+    SetStatus("STATUS: Restoring YouTube account...");
+    try
+    {
+        _youtubeService = await _youtubeUploader.ConnectAsync(
+            _settings.YouTubeClientSecretsJson,
+            browserPath,
+            _youtubeCts.Token,
+            accountKey: account.Id,
+            forceNewLogin: false);
+        _settings.LastYouTubeChannelTitle = account.Title;
+        _settings.ActiveYouTubeAccountId = account.Id;
+        SettingsStore.Save(_settings);
+        RefreshYouTubeAccountCombo();
+        SetStatus($"STATUS: YouTube connected as {account.Title}.");
+        WriteLog($"YouTube restore completed for {account.Title}.");
+    }
+    catch (Exception ex)
+    {
+        _youtubeService?.Dispose();
+        _youtubeService = null;
+        _youtubeUploader.Disconnect();
+        SetStatus("STATUS: Gagal restore akun. Coba login baru.", true);
+        WriteLog("YouTube restore failed: " + ex.Message);
+        WpfMessageBox.Show(this, "Gagal restore akun tersimpan. Silakan login ulang.", "Restore failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+    finally
+    {
+        _youtubeCts?.Dispose();
+        _youtubeCts = null;
+        UpdateQueueActionButtons();
+    }
+}
+
+private async Task ConnectNewYouTubeAccountAsync()
+{
     var selectedBrowser = PromptSelectBrowser();
     if (selectedBrowser is null)
     {
@@ -1702,14 +1853,26 @@ private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
     SetStatus("STATUS: Opening Google sign-in...");
     try
     {
+        // Connect dulu pakai key sementara, lalu simpan akun stabil
+        string tempKey = "yt_" + Guid.NewGuid().ToString("N");
         _youtubeService = await _youtubeUploader.ConnectAsync(
             _settings.YouTubeClientSecretsJson,
             selectedBrowser.ExecutablePath,
-            _youtubeCts.Token);
-        _settings.LastYouTubeChannelTitle = await _youtubeUploader.GetActiveChannelTitleAsync(_youtubeService, _youtubeCts.Token);
+            _youtubeCts.Token,
+            accountKey: tempKey,
+            forceNewLogin: true);
+
+        var channelTitle = await _youtubeUploader.GetActiveChannelTitleAsync(_youtubeService, _youtubeCts.Token);
+        if (string.IsNullOrWhiteSpace(channelTitle)) channelTitle = tempKey;
+
+        _settings.YouTubeAccounts.RemoveAll(a => a.Title == channelTitle);
+        _settings.YouTubeAccounts.Add(new YouTubeAccount { Id = tempKey, Title = channelTitle });
+        _settings.ActiveYouTubeAccountId = tempKey;
+        _settings.LastYouTubeChannelTitle = channelTitle;
         SettingsStore.Save(_settings);
-        SetStatus("STATUS: YouTube account connected on this PC.");
-        WriteLog("YouTube OAuth authorization completed.");
+        RefreshYouTubeAccountCombo();
+        SetStatus($"STATUS: YouTube connected as {channelTitle}.");
+        WriteLog($"YouTube OAuth completed for {channelTitle} (key={tempKey}).");
     }
     catch (Exception ex)
     {
@@ -1719,7 +1882,7 @@ private async void YouTubeConnection_Click(object sender, RoutedEventArgs e)
         SetStatus("STATUS: YouTube could not connect. Check the OAuth setup and try again.", true);
         WriteLog("YouTube connection failed: " + ex.Message);
         var detail = ex.Message.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase)
-            ? "Google menolak scope OAuth untuk membaca profil channel. Hubungkan ulang dan setujui izin YouTube read-only serta upload. Token lama sudah dihapus saat proses koneksi; coba CONNECT YOUTUBE sekali lagi."
+            ? "Google menolak scope OAuth untuk membaca profil channel. Hubungkan ulang dan setujui izin YouTube read-only serta upload."
             : ex.Message;
         WpfMessageBox.Show(this, detail, "YouTube connection", MessageBoxButton.OK, MessageBoxImage.Warning);
     }

@@ -73,23 +73,24 @@ public sealed class YouTubeUploadService
         return browsers;
     }
 
-    public async Task<YouTubeService> ConnectAsync(string clientSecretsJson, string? browserExecutablePath, CancellationToken cancellationToken)
-    {
-        DriveToken = null;
-        var tokenStore = new ProtectedYouTubeTokenStore();
-        await tokenStore.ClearAsync();
+    public async Task<YouTubeService> ConnectAsync(string clientSecretsJson, string? browserExecutablePath, CancellationToken cancellationToken, string accountKey = "youtube_user", bool forceNewLogin = true)
+        {
+            DriveToken = null;
+            var tokenStore = new ProtectedYouTubeTokenStore();
+            if (forceNewLogin)
+                await tokenStore.ClearAsync();
 
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(clientSecretsJson));
-        var secrets = GoogleClientSecrets.FromStream(stream).Secrets;
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(clientSecretsJson));
+            var secrets = GoogleClientSecrets.FromStream(stream).Secrets;
 
-        // 1. Otorisasi khusus YouTube (mendukung pemilihan channel Brand Account)
-        var youtubeCredential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
-            secrets,
-            YouTubeScopes,
-            "youtube_user",
-            cancellationToken,
-            tokenStore,
-            new CustomBrowserCodeReceiver(browserExecutablePath));
+            // 1. Otorisasi khusus YouTube (mendukung pemilihan channel Brand Account)
+            var youtubeCredential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
+                secrets,
+                YouTubeScopes,
+                accountKey,
+                cancellationToken,
+                tokenStore,
+                new CustomBrowserCodeReceiver(browserExecutablePath));
 
         // 2. Otorisasi terpisah khusus Google Drive Tracker (akun Google personal)
         try
@@ -97,7 +98,7 @@ public sealed class YouTubeUploadService
             DriveToken = await GoogleWebAuthorizationBroker.AuthorizeAsync(
                 secrets,
                 DriveScopes,
-                "drive_tracker_user",
+                accountKey + "_drive",
                 cancellationToken,
                 tokenStore,
                 new CustomBrowserCodeReceiver(browserExecutablePath));
@@ -125,6 +126,14 @@ public sealed class YouTubeUploadService
         request.Mine = true;
         var response = await request.ExecuteAsync(cancellationToken);
         return response.Items?.FirstOrDefault()?.Snippet?.Title ?? string.Empty;
+    }
+
+    public async Task<string> GetActiveChannelIdAsync(YouTubeService service, CancellationToken cancellationToken)
+    {
+        var request = service.Channels.List("snippet");
+        request.Mine = true;
+        var response = await request.ExecuteAsync(cancellationToken);
+        return response.Items?.FirstOrDefault()?.Id ?? string.Empty;
     }
 
     private sealed class CustomBrowserCodeReceiver : ICodeReceiver

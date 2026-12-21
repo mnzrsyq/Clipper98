@@ -381,6 +381,7 @@
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <Button x:Name="YouTubeConnectionButton" Content="CONNECT YOUTUBE" MinWidth="150" Height="30" Click="YouTubeConnection_Click" />
                   <Button x:Name="CustomizeSlotsButton" Content="SCHEDULER SETTINGS" MinWidth="150" Height="26" Margin="0,6,0,0" Click="CustomizeSlots_Click" ToolTip="Edit preset jam tayang dan interval slot tambahan" />
+                  <ComboBox x:Name="YouTubeAccountCombo" MinWidth="150" Height="26" Margin="0,6,0,0" SelectionChanged="YouTubeAccountCombo_SelectionChanged" ToolTip="Akun YouTube aktif" />
                 </StackPanel>
               </Grid>
             </Border>
